@@ -94,6 +94,8 @@ const corto = n => (n % 1000 === 0 ? String(n / 1000) : fmt(n));
 
 /* ---------- Iconos ---------- */
 const I = {
+  tuerca: '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#C2416B" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  rosa: '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><path d="M12 13.5c-3 0-5-2-5-5 0-1.2.4-2.4 1-3.2.7 1 1.6 1.4 2.4 1.4-.2-1.6.4-3.1 1.6-3.7 1.2.6 1.8 2.1 1.6 3.7.8 0 1.7-.4 2.4-1.4.6.8 1 2 1 3.2 0 3-2 5-5 5z" fill="#C8102E"/><path d="M10 7.5c.8.9 3.2.9 4 0M10.6 10c.7.6 2.1.6 2.8 0" stroke="#8E0B22" stroke-width="1" fill="none" stroke-linecap="round"/><path d="M12 13.5V21" stroke="#3F8F4C" stroke-width="1.8" stroke-linecap="round"/><path d="M12 17.5c-1.6-1.6-3.6-1.6-4.6-.6 1.4 1.2 3.2 1.2 4.6.6zM12 16c1.4-1.4 3.2-1.5 4.2-.6-1.2 1-2.9 1.1-4.2.6z" fill="#3F8F4C"/></svg>',
   atras: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3D1F2B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   mas: '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   mic: c => `<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`,
@@ -132,7 +134,7 @@ function pintar() {
   document.body.classList.toggle('sin-nav', !conNav);
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('si', b.dataset.ir === vista.v));
   if (!db.bienvenida) return vBienvenida(app);
-  ({ hoy: vHoy, dictado: vDictado, foto: vFoto, ajustes: vAjustes, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
+  ({ hoy: vHoy, dictado: vDictado, foto: vFoto, ajustes: vAjustes, rosa: vRosa, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
 }
 
 /* ---------- Aviso flotante con Deshacer ---------- */
@@ -168,7 +170,7 @@ function vHoy(app) {
   const f = hoy(), d = delDia(f), e = textoEstado(estadoCierre(f));
   const ultimas = d.ventas.slice(-5).reverse();
   app.innerHTML = `
-  <div class="top"><div><div class="fecha">${fechaLarga(f)}</div><h1>Hola, Kamila</h1></div><div class="flor" id="flor">${I.flor(26)}</div></div>
+  <div class="top"><div><div class="fecha">${fechaLarga(f)}</div><h1>Hola, Kamila</h1></div><div class="botones-top"><button class="flor" id="bRosa" aria-label="Un detalle para ti">${I.rosa}</button><button class="flor" id="bAjustes" aria-label="Ajustes">${I.tuerca}</button></div></div>
   ${pocoSaldo() ? '<div class="alerta" style="margin:10px 16px 0">Queda poco saldo para leer fotos del cuaderno. Avísale a Jacobo.</div>' : ''}
   ${pendientes().length ? `<div class="alerta" style="margin:10px 16px 0">Tienes ${pendientes().length === 1 ? 'una foto' : pendientes().length + ' fotos'} sin leer: la leo cuando haya internet.</div>` : ''}
   <section class="tarjeta" style="display:flex;flex-direction:column;gap:14px">
@@ -193,10 +195,8 @@ function vHoy(app) {
   $('#aGasto').onclick = () => ir('gasto');
   $('#aDictar').onclick = () => empezarDictado(false);
   $('#aFoto').onclick = () => tomarFoto();
-  const flor = $('#flor'); let tFlor = null;
-  flor.addEventListener('pointerdown', () => { tFlor = setTimeout(() => ir('ajustes'), 700); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => flor.addEventListener(ev, () => clearTimeout(tFlor)));
-  flor.addEventListener('contextmenu', e => e.preventDefault());
+  $('#bAjustes').onclick = () => ir('ajustes');
+  $('#bRosa').onclick = () => ir('rosa');
   const vt = $('#verTodas'); if (vt) vt.onclick = () => ir('dia', { f });
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
 }
@@ -464,7 +464,7 @@ function vFoto(app) {
   };
 }
 
-/* ---------- Ajustes (para Jacobo): se abren dejando presionada la flor del inicio ---------- */
+/* ---------- Ajustes: botón de la tuerca en el inicio ---------- */
 function vAjustes(app) {
   const s = saldoGuardado();
   app.innerHTML = `
