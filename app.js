@@ -1,0 +1,589 @@
+/* App de ventas de Kamila — parte 2: ventas, gastos, cambiar/borrar, cierre, informe e historial.
+   Todo se guarda en este celular (localStorage). La copia en la nube llega en la parte 6. */
+'use strict';
+
+const BASE = 50000;            // la base de la caja: siempre queda, no se suma como venta
+const CLAVE = 'kamila-ventas-v1';
+
+/* ---------- Datos ---------- */
+function cargar() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CLAVE));
+    if (d && Array.isArray(d.ventas)) return Object.assign({ ventas: [], gastos: [], cierres: {}, bienvenida: false }, d);
+  } catch (e) { /* datos dañados: se empieza vacío */ }
+  return { ventas: [], gastos: [], cierres: {}, bienvenida: false };
+}
+let db = cargar();
+function guardar() { localStorage.setItem(CLAVE, JSON.stringify(db)); }
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ---------- Ayudas ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('es-CO').replace(/,/g, '.');
+function pesos(txt) {               // "25" → 25.000 ; "25.000" → 25.000 ; "25000" → 25.000
+  const n = parseInt(String(txt).replace(/\D/g, ''), 10);
+  if (!n) return 0;
+  return n < 1000 ? n * 1000 : n;
+}
+const dos = n => String(n).padStart(2, '0');
+const fechaDe = d => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+const hoy = () => fechaDe(new Date());
+const aFecha = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const fechaLarga = s => { const d = aFecha(s); return cap(`${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`); };
+const fechaCorta = s => { const d = aFecha(s); return `${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`; };
+const hora = ts => { const d = new Date(ts); let h = d.getHours(); const ap = h < 12 ? 'a. m.' : 'p. m.'; h = h % 12 || 12; return `${h}:${dos(d.getMinutes())} ${ap}`; };
+const norm = s => s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+function delDia(f) {
+  const ventas = db.ventas.filter(v => v.fecha === f).sort((a, b) => a.ts - b.ts);
+  const gastos = db.gastos.filter(g => g.fecha === f).sort((a, b) => a.ts - b.ts);
+  const ef = ventas.reduce((s, v) => s + v.ef, 0);
+  const nq = ventas.reduce((s, v) => s + v.nq, 0);
+  const gs = gastos.reduce((s, g) => s + g.valor, 0);
+  const prendas = ventas.reduce((s, v) => s + v.cant, 0);
+  return { ventas, gastos, ef, nq, gs, prendas, total: ef + nq, debe: BASE + ef - gs };
+}
+function estadoCierre(f) {
+  const c = db.cierres[f];
+  if (!c) return null;
+  const dif = c.contado - delDia(f).debe;
+  return { ...c, dif };
+}
+function textoEstado(e) {
+  if (!e) return { t: 'Sin cerrar', cl: 'pend-t' };
+  if (e.dif === 0) return { t: 'Cuadró', cl: 'ok-t' };
+  return e.dif < 0 ? { t: `Faltaron ${fmt(-e.dif)}`, cl: 'mal-t' } : { t: `Sobraron ${fmt(e.dif)}`, cl: 'mal-t' };
+}
+
+/* Lo que aprende: el último precio de cada modelo y los que más vende */
+function aprendidos(lista, campoNombre, campoValor, cuantos) {
+  const mapa = new Map();
+  for (const x of lista.slice().sort((a, b) => a.ts - b.ts)) {
+    const k = norm(x[campoNombre]);
+    if (!k) continue;
+    const prev = mapa.get(k) || { n: 0 };
+    mapa.set(k, { nombre: x[campoNombre].trim(), valor: x[campoValor], n: prev.n + (x.cant || 1), ts: x.ts });
+  }
+  return [...mapa.values()].sort((a, b) => b.n - a.n || b.ts - a.ts).slice(0, cuantos);
+}
+const modelosTop = () => aprendidos(db.ventas, 'modelo', 'unit', 8);
+const gastosTop = () => aprendidos(db.gastos, 'concepto', 'valor', 6);
+function ultimoPrecio(modelo) {
+  const k = norm(modelo);
+  const v = db.ventas.filter(x => norm(x.modelo) === k).sort((a, b) => b.ts - a.ts)[0];
+  return v ? v.unit : 0;
+}
+function ultimoGasto(concepto) {
+  const k = norm(concepto);
+  const g = db.gastos.filter(x => norm(x.concepto) === k).sort((a, b) => b.ts - a.ts)[0];
+  return g ? g.valor : 0;
+}
+/* "lili" se guarda como "Lili" si ya existe así; si es nuevo, con mayúscula inicial */
+function nombreConocido(txt, lista, campo) {
+  const t = txt.trim().replace(/\s+/g, ' ');
+  const ya = lista.find(x => norm(x[campo]) === norm(t));
+  return ya ? ya[campo] : cap(t);
+}
+const corto = n => (n % 1000 === 0 ? String(n / 1000) : fmt(n));
+
+/* ---------- Iconos ---------- */
+const I = {
+  atras: '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3D1F2B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  mas: '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  mic: c => `<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`,
+  cam: '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C2416B" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  gasto: '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#A65A1E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>',
+  flor: s => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="#C2416B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c1.5-3 5-3 5 0s-3 4-5 6c-2-2-5-3-5-6s3.5-3 5 0z"/><path d="M12 13v8"/><path d="M12 17c-2-1-4-1-5 0"/></svg>`,
+  ok: '<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
+  ojo: '<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>',
+};
+const tagPago = v => v.ef && v.nq ? '<span class="tag t-mx">Las dos</span>' : v.nq ? '<span class="tag t-nq">Nequi</span>' : '<span class="tag t-ef">Efectivo</span>';
+const nombreVenta = v => `${esc(v.modelo)}${v.cant > 1 ? `<span class="x">×${v.cant}</span>` : ''}`;
+
+/* ---------- Navegación ---------- */
+let vista = { v: 'hoy' };
+let pendiente = null;          // aviso que se muestra al volver a la pantalla anterior
+const quitarAvisos = () => document.querySelectorAll('.toast').forEach(t => t.remove());
+function volverCon(fn) { pendiente = fn; history.back(); }
+function ir(v, extra = {}, reemplazar = false) {
+  quitarAvisos();
+  vista = { v, ...extra };
+  if (reemplazar) history.replaceState(vista, ''); else history.pushState(vista, '');
+  pintar();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', e => {
+  vista = e.state || { v: 'hoy' }; cerrarHoja(); quitarAvisos(); pintar();
+  if (pendiente) { const f = pendiente; pendiente = null; f(); }
+});
+document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => ir(b.dataset.ir, b.dataset.ir === 'cierre' ? { f: hoy() } : {})));
+
+function pintar() {
+  const app = $('#app');
+  const conNav = ['hoy', 'historial', 'cierre'].includes(vista.v) && db.bienvenida;
+  $('#nav').hidden = !conNav;
+  document.body.classList.toggle('sin-nav', !conNav);
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('si', b.dataset.ir === vista.v));
+  if (!db.bienvenida) return vBienvenida(app);
+  ({ hoy: vHoy, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
+}
+
+/* ---------- Aviso flotante con Deshacer ---------- */
+let toastT = null;
+function toast(msg, deshacer) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  clearTimeout(toastT);
+  const t = document.createElement('div');
+  t.className = 'toast'; t.setAttribute('role', 'status');
+  t.innerHTML = `<span>${msg}</span>${deshacer ? '<button>Deshacer</button>' : ''}`;
+  if (deshacer) t.querySelector('button').onclick = () => { deshacer(); t.remove(); };
+  document.body.appendChild(t);
+  toastT = setTimeout(() => t.remove(), deshacer ? 6000 : 3000);
+}
+
+/* ---------- Bienvenida ---------- */
+function vBienvenida(app) {
+  app.innerHTML = `<div class="bien">
+    <div class="flor" style="align-self:center;width:96px;height:96px;border-radius:48px">${I.flor(52)}</div>
+    <h1>¡Hola, Kamila!</h1>
+    <p class="intro">Aquí vas a llevar tus ventas y la caja sin hacer cuentas a mano.</p>
+    <div class="item"><i>1</i><div><b>Ponla en tu pantalla de inicio</b><span>En Safari toca el botón Compartir y luego «Agregar a inicio». Así se abre como una app y no se borra nada.</span></div></div>
+    <div class="item"><i>2</i><div><b>Anota cada venta</b><span>Toca «Anotar venta», elige el modelo, el precio y si fue en efectivo o Nequi.</span></div></div>
+    <div class="item"><i>3</i><div><b>Al final del día, cierra la caja</b><span>La app te dice cuánto debes tener en la caja y en Nequi.</span></div></div>
+    <div style="flex-grow:1;min-height:20px"></div>
+    <button class="btn" id="empezar">Empezar</button>
+  </div>`;
+  $('#empezar').onclick = () => { db.bienvenida = true; guardar(); ir('hoy', {}, true); };
+}
+
+/* ---------- Hoy ---------- */
+function vHoy(app) {
+  const f = hoy(), d = delDia(f), e = textoEstado(estadoCierre(f));
+  const ultimas = d.ventas.slice(-5).reverse();
+  app.innerHTML = `
+  <div class="top"><div><div class="fecha">${fechaLarga(f)}</div><h1>Hola, Kamila</h1></div><div class="flor">${I.flor(26)}</div></div>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:14px">
+    <div><div class="etq">Vendido hoy</div><div class="grande num">${fmt(d.total)}</div>
+      <div class="etq" style="font-weight:600">${d.prendas} ${d.prendas === 1 ? 'prenda' : 'prendas'} · ${d.ventas.length} ${d.ventas.length === 1 ? 'venta' : 'ventas'}${db.cierres[f] ? ` · <span class="${e.cl}" style="font-weight:800">Caja cerrada: ${e.t.toLowerCase()}</span>` : ''}</div></div>
+    <div class="dos"><div class="caja c-ef"><b>Efectivo</b><span class="num">${fmt(d.ef)}</span></div><div class="caja c-nq"><b>Nequi</b><span class="num">${fmt(d.nq)}</span></div></div>
+    ${d.gs ? `<div class="renglon" style="font-size:16px"><span>Gastos de hoy</span><b style="color:var(--gs)">${fmt(-d.gs)}</b></div>` : ''}
+    <div class="nota">La base de $50.000 no se suma: siempre queda en la caja.</div>
+  </section>
+  <div class="acciones">
+    <button class="btn" id="aVenta">${I.mas}Anotar venta</button>
+    <div class="trio">
+      <button class="cuadro" id="aDictar">${I.mic('#C2416B')}Dictar</button>
+      <button class="cuadro" id="aFoto">${I.cam}Foto hoja</button>
+      <button class="cuadro" id="aGasto">${I.gasto}Gasto</button>
+    </div>
+  </div>
+  <div class="titulo2"><h2>Últimas ventas</h2>${d.ventas.length ? '<button id="verTodas">Ver todas</button>' : ''}</div>
+  <div class="lista">${ultimas.length ? ultimas.map(v => `<button class="fila" data-v="${v.id}"><span class="m">${nombreVenta(v)}</span>${tagPago(v)}<span class="v num">${fmt(v.total)}</span></button>`).join('') : '<div class="vacio">Aún no hay ventas hoy.<br>Toca «Anotar venta» para la primera.</div>'}</div>
+  ${ultimas.length ? '<p class="nota pad">Toca una venta para cambiarla o borrarla.</p>' : ''}`;
+  $('#aVenta').onclick = () => ir('venta');
+  $('#aGasto').onclick = () => ir('gasto');
+  $('#aDictar').onclick = () => toast('Dictar llega en la próxima parte.');
+  $('#aFoto').onclick = () => toast('La foto del cuaderno llega pronto.');
+  const vt = $('#verTodas'); if (vt) vt.onclick = () => ir('dia', { f });
+  app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
+}
+
+/* ---------- Anotar venta ---------- */
+function vVenta(app) {
+  const s = { modelo: '', cant: 1, unit: 0, pago: '', efMx: 0, precioTocado: false };
+  const top = modelosTop();
+  app.innerHTML = `
+  <div class="barra"><button class="redondo" id="volver" aria-label="Volver">${I.atras}</button><h1>Nueva venta</h1></div>
+  <div class="campo">
+    <label for="modelo">¿Qué vendiste?</label>
+    <input id="modelo" class="inp" list="modelosL" autocomplete="off" autocapitalize="sentences" placeholder="Ej.: Lili">
+    <datalist id="modelosL">${aprendidos(db.ventas, 'modelo', 'unit', 200).map(m => `<option value="${esc(m.nombre)}">`).join('')}</datalist>
+    ${top.length ? `<span class="nota" style="font-weight:700">Los que más vendes</span><div class="chips" id="chips">${top.map((m, i) => `<button class="chip" data-i="${i}">${esc(m.nombre)} · ${corto(m.valor)}</button>`).join('')}</div>` : '<span class="nota">Los modelos que vayas anotando aparecerán aquí como botones rápidos.</span>'}
+  </div>
+  <div class="dos" style="margin:18px 16px 0">
+    <div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:16px;font-weight:800">Cantidad</span>
+      <div class="paso"><button id="menos" aria-label="Una menos">−</button><span id="cant">1</span><button id="masC" aria-label="Una más">+</button></div></div>
+    <div style="display:flex;flex-direction:column;gap:8px"><label for="unit" style="font-size:16px;font-weight:800">Precio c/u</label>
+      <input id="unit" class="inp precio num" inputmode="numeric" placeholder="$0" autocomplete="off"></div>
+  </div>
+  <p class="nota pad" id="pista">Puedes escribir «25» y queda $25.000.</p>
+  <div class="campo">
+    <span class="lb">¿Cómo pagó?</span>
+    <div class="pagos"><button class="pago ef" data-p="ef">Efectivo</button><button class="pago nq" data-p="nq">Nequi</button><button class="pago mx" data-p="mx">Las dos</button></div>
+    <div class="mixto" id="mixto" hidden>
+      <div style="display:flex;flex-direction:column;gap:4px"><label for="efMx">En efectivo</label><input id="efMx" class="inp num" inputmode="numeric" placeholder="$0"></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><span class="lnq">Por Nequi</span><span class="fijo num" id="nqMx">$0</span></div>
+    </div>
+  </div>
+  <div class="total-venta"><span>Total de esta venta</span><b class="num" id="total">$0</b></div>
+  <p class="aviso pad" id="aviso" role="alert"></p>
+  <div class="pie"><button class="btn" id="guardar">Guardar venta</button></div>`;
+
+  const total = () => s.cant * s.unit;
+  function refrescar() {
+    $('#cant').textContent = s.cant;
+    $('#total').textContent = fmt(total());
+    app.querySelectorAll('.pago').forEach(b => b.classList.toggle('si', b.dataset.p === s.pago));
+    $('#mixto').hidden = s.pago !== 'mx';
+    $('#nqMx').textContent = fmt(Math.max(0, total() - s.efMx));
+    if (s.unit && document.activeElement !== $('#unit')) $('#unit').value = fmt(s.unit);
+    app.querySelectorAll('.chip').forEach(c => c.classList.toggle('si', top[c.dataset.i] && norm(top[c.dataset.i].nombre) === norm(s.modelo)));
+  }
+  function pistaPrecio() {
+    const p = ultimoPrecio(s.modelo);
+    $('#pista').textContent = p ? `La última vez lo dejaste a ${fmt(p)}. Si hoy es otro precio, cámbialo.` : 'Puedes escribir «25» y queda $25.000.';
+  }
+  $('#volver').onclick = () => history.back();
+  $('#modelo').oninput = e => {
+    s.modelo = e.target.value;
+    const p = ultimoPrecio(s.modelo);
+    if (p && !s.precioTocado) { s.unit = p; $('#unit').value = fmt(p); }
+    pistaPrecio(); refrescar();
+  };
+  app.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+    const m = top[c.dataset.i];
+    s.modelo = m.nombre; s.unit = m.valor; s.precioTocado = false;
+    $('#modelo').value = m.nombre; $('#unit').value = fmt(m.valor);
+    pistaPrecio(); refrescar();
+  });
+  $('#menos').onclick = () => { s.cant = Math.max(1, s.cant - 1); refrescar(); };
+  $('#masC').onclick = () => { s.cant = Math.min(99, s.cant + 1); refrescar(); };
+  $('#unit').oninput = e => { s.unit = pesos(e.target.value); s.precioTocado = true; refrescar(); };
+  $('#unit').onblur = e => { if (s.unit) e.target.value = fmt(s.unit); };
+  $('#unit').onfocus = e => { if (s.unit) e.target.value = String(s.unit); };
+  app.querySelectorAll('.pago').forEach(b => b.onclick = () => { s.pago = b.dataset.p; refrescar(); if (s.pago === 'mx') $('#efMx').focus(); });
+  $('#efMx').oninput = e => { s.efMx = pesos(e.target.value); refrescar(); };
+  $('#efMx').onblur = e => { if (s.efMx) e.target.value = fmt(s.efMx); };
+  $('#guardar').onclick = () => {
+    const aviso = $('#aviso');
+    const t = total();
+    if (!s.modelo.trim()) { aviso.textContent = 'Escribe qué vendiste.'; $('#modelo').focus(); return; }
+    if (!s.unit) { aviso.textContent = 'Falta el precio.'; $('#unit').focus(); return; }
+    if (!s.pago) { aviso.textContent = 'Elige si fue en efectivo, Nequi o las dos.'; return; }
+    if (s.pago === 'mx' && (s.efMx <= 0 || s.efMx >= t)) { aviso.textContent = `Lo de efectivo debe ser menos que ${fmt(t)}.`; $('#efMx').focus(); return; }
+    const ef = s.pago === 'ef' ? t : s.pago === 'mx' ? s.efMx : 0;
+    const v = { id: nuevoId(), fecha: hoy(), ts: Date.now(), modelo: nombreConocido(s.modelo, db.ventas, 'modelo'), cant: s.cant, unit: s.unit, total: t, ef, nq: t - ef };
+    db.ventas.push(v); guardar();
+    volverCon(() => toast(`Guardada: ${esc(v.modelo)} ${fmt(t)}`, () => { db.ventas = db.ventas.filter(x => x.id !== v.id); guardar(); pintar(); }));
+  };
+}
+
+/* ---------- Anotar gasto ---------- */
+function vGasto(app) {
+  const s = { concepto: '', valor: 0, tocado: false };
+  const top = gastosTop();
+  const d = delDia(hoy());
+  app.innerHTML = `<div class="gs-form">
+  <div class="barra"><button class="redondo" id="volver" aria-label="Volver">${I.atras}</button><h1>Anotar un gasto</h1></div>
+  <div class="campo">
+    <label for="concepto">¿En qué gastaste?</label>
+    <input id="concepto" class="inp" autocomplete="off" autocapitalize="sentences" placeholder="Ej.: Carguero">
+    ${top.length ? `<span class="nota" style="font-weight:700">Tus gastos de siempre</span><div class="chips">${top.map((g, i) => `<button class="chip" data-i="${i}">${esc(g.nombre)} · ${corto(g.valor)}</button>`).join('')}</div>` : ''}
+  </div>
+  <div class="campo">
+    <label for="valor">¿Cuánto sacaste de la caja?</label>
+    <input id="valor" class="inp precio num" inputmode="numeric" placeholder="$0" autocomplete="off" style="color:var(--gs-osc)">
+    <span class="nota">Se resta solo del efectivo y aparece en el cierre de caja.</span>
+  </div>
+  <p class="aviso pad" id="aviso" role="alert"></p>
+  <div class="pie"><button class="btn gs" id="guardar">Guardar gasto</button></div>
+  <div class="titulo2"><h2>Gastos de hoy</h2></div>
+  <div class="lista">${d.gastos.length ? d.gastos.map(g => `<button class="fila gasto" data-g="${g.id}"><span class="m">${esc(g.concepto)}</span><span class="v num">${fmt(-g.valor)}</span></button>`).join('') + `<div class="fila" style="background:#FFF9F4"><span class="m" style="font-weight:900">Total</span><span class="v num" style="color:var(--gs-osc)">${fmt(-d.gs)}</span></div>` : '<div class="vacio">Hoy no has sacado plata de la caja.</div>'}</div>
+  </div>`;
+  const refrescarChips = () => app.querySelectorAll('.chip').forEach(c => c.classList.toggle('si', norm(top[c.dataset.i].nombre) === norm(s.concepto)));
+  $('#volver').onclick = () => history.back();
+  $('#concepto').oninput = e => {
+    s.concepto = e.target.value;
+    const p = ultimoGasto(s.concepto);
+    if (p && !s.tocado) { s.valor = p; $('#valor').value = fmt(p); }
+    refrescarChips();
+  };
+  app.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+    const g = top[c.dataset.i]; s.concepto = g.nombre; s.valor = g.valor; s.tocado = false;
+    $('#concepto').value = g.nombre; $('#valor').value = fmt(g.valor); refrescarChips();
+  });
+  $('#valor').oninput = e => { s.valor = pesos(e.target.value); s.tocado = true; };
+  $('#valor').onblur = e => { if (s.valor) e.target.value = fmt(s.valor); };
+  $('#valor').onfocus = e => { if (s.valor) e.target.value = String(s.valor); };
+  app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => hojaGasto(b.dataset.g));
+  $('#guardar').onclick = () => {
+    if (!s.concepto.trim()) { $('#aviso').textContent = 'Escribe en qué gastaste.'; $('#concepto').focus(); return; }
+    if (!s.valor) { $('#aviso').textContent = 'Falta cuánto sacaste.'; $('#valor').focus(); return; }
+    const g = { id: nuevoId(), fecha: hoy(), ts: Date.now(), concepto: nombreConocido(s.concepto, db.gastos, 'concepto'), valor: s.valor };
+    db.gastos.push(g); guardar();
+    volverCon(() => toast(`Gasto guardado: ${esc(g.concepto)} ${fmt(g.valor)}`, () => { db.gastos = db.gastos.filter(x => x.id !== g.id); guardar(); pintar(); }));
+  };
+}
+
+/* ---------- Hojas de cambiar / borrar ---------- */
+function cerrarHoja() { document.querySelectorAll('.velo').forEach(v => v.remove()); }
+function abrirHoja(html) {
+  cerrarHoja(); quitarAvisos();
+  const velo = document.createElement('div');
+  velo.className = 'velo';
+  velo.innerHTML = `<div class="hoja" role="dialog" aria-modal="true">${html}</div>`;
+  velo.addEventListener('click', e => { if (e.target === velo) cerrarHoja(); });
+  document.body.appendChild(velo);
+  return velo;
+}
+function hojaVenta(id) {
+  const v = db.ventas.find(x => x.id === id);
+  if (!v) return;
+  const n = db.ventas.filter(x => x.fecha === v.fecha).sort((a, b) => a.ts - b.ts).indexOf(v) + 1;
+  const s = { modelo: v.modelo, cant: v.cant, unit: v.unit, pago: v.ef && v.nq ? 'mx' : v.nq ? 'nq' : 'ef', efMx: v.ef && v.nq ? v.ef : 0 };
+  const h = abrirHoja(`
+    <span class="agarre" aria-hidden="true"></span>
+    <div><h2>Venta ${n} · ${esc(v.modelo)}</h2><span class="nota">Anotada a las ${hora(v.ts)}</span></div>
+    <div class="campo"><label for="hM">Modelo</label><input id="hM" class="inp" value="${esc(v.modelo)}"></div>
+    <div class="dos">
+      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:800">Cantidad</span><div class="paso"><button id="hMenos" aria-label="Una menos">−</button><span id="hCant">${v.cant}</span><button id="hMas" aria-label="Una más">+</button></div></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><label for="hP" style="font-size:15px;font-weight:800">Precio c/u</label><input id="hP" class="inp precio num" inputmode="numeric" value="${fmt(v.unit)}"></div>
+    </div>
+    <div class="pagos"><button class="pago ef" data-p="ef">Efectivo</button><button class="pago nq" data-p="nq">Nequi</button><button class="pago mx" data-p="mx">Las dos</button></div>
+    <div class="mixto" id="hMx" hidden>
+      <div style="display:flex;flex-direction:column;gap:4px"><label for="hEf">En efectivo</label><input id="hEf" class="inp num" inputmode="numeric" value="${s.efMx ? fmt(s.efMx) : ''}" placeholder="$0"></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><span class="lnq">Por Nequi</span><span class="fijo num" id="hNq"></span></div>
+    </div>
+    <div class="renglon"><span style="color:var(--suave);font-weight:800">Total</span><b class="num" id="hT" style="font-size:24px"></b></div>
+    <p class="aviso" id="hAviso" role="alert"></p>
+    <button class="btn" id="hGuardar" style="height:58px;font-size:18px">Guardar cambios</button>
+    <div id="hBorrarZona"><button class="link-rojo" id="hBorrar" style="width:100%">Borrar esta venta</button></div>`);
+  const tot = () => s.cant * s.unit;
+  const ref = () => {
+    $('#hCant', h).textContent = s.cant; $('#hT', h).textContent = fmt(tot());
+    h.querySelectorAll('.pago').forEach(b => b.classList.toggle('si', b.dataset.p === s.pago));
+    $('#hMx', h).hidden = s.pago !== 'mx'; $('#hNq', h).textContent = fmt(Math.max(0, tot() - s.efMx));
+  };
+  ref();
+  $('#hM', h).oninput = e => { s.modelo = e.target.value; };
+  $('#hMenos', h).onclick = () => { s.cant = Math.max(1, s.cant - 1); ref(); };
+  $('#hMas', h).onclick = () => { s.cant = Math.min(99, s.cant + 1); ref(); };
+  $('#hP', h).oninput = e => { s.unit = pesos(e.target.value); ref(); };
+  $('#hP', h).onblur = e => { if (s.unit) e.target.value = fmt(s.unit); };
+  $('#hEf', h).oninput = e => { s.efMx = pesos(e.target.value); ref(); };
+  h.querySelectorAll('.pago').forEach(b => b.onclick = () => { s.pago = b.dataset.p; ref(); });
+  $('#hGuardar', h).onclick = () => {
+    const t = tot(), av = $('#hAviso', h);
+    if (!s.modelo.trim()) { av.textContent = 'Escribe el modelo.'; return; }
+    if (!s.unit) { av.textContent = 'Falta el precio.'; return; }
+    if (s.pago === 'mx' && (s.efMx <= 0 || s.efMx >= t)) { av.textContent = `Lo de efectivo debe ser menos que ${fmt(t)}.`; return; }
+    const ef = s.pago === 'ef' ? t : s.pago === 'mx' ? s.efMx : 0;
+    Object.assign(v, { modelo: s.modelo.trim(), cant: s.cant, unit: s.unit, total: t, ef, nq: t - ef });
+    guardar(); cerrarHoja(); pintar(); toast('Cambios guardados');
+  };
+  $('#hBorrar', h).onclick = () => {
+    $('#hBorrarZona', h).innerHTML = `<div class="confirmar"><p>¿Borrar «${esc(v.modelo)} · ${fmt(v.total)} · ${v.ef && v.nq ? 'las dos' : v.nq ? 'Nequi' : 'efectivo'}»? Se quita de las cuentas del día.</p>
+      <div class="dos"><button class="btn claro" id="hNo" style="height:48px">No</button><button class="btn rojo" id="hSi" style="height:48px;font-size:17px">Sí, borrar</button></div></div>`;
+    $('#hNo', h).onclick = () => { cerrarHoja(); };
+    $('#hSi', h).onclick = () => {
+      const copia = { ...v };
+      db.ventas = db.ventas.filter(x => x.id !== v.id); guardar(); cerrarHoja(); pintar();
+      toast('Venta borrada', () => { db.ventas.push(copia); guardar(); pintar(); });
+    };
+  };
+}
+function hojaGasto(id) {
+  const g = db.gastos.find(x => x.id === id);
+  if (!g) return;
+  const s = { concepto: g.concepto, valor: g.valor };
+  const h = abrirHoja(`
+    <span class="agarre" aria-hidden="true"></span>
+    <div><h2>Gasto · ${esc(g.concepto)}</h2><span class="nota">Anotado a las ${hora(g.ts)}</span></div>
+    <div class="campo"><label for="gC">En qué</label><input id="gC" class="inp" value="${esc(g.concepto)}"></div>
+    <div class="campo"><label for="gV">Cuánto</label><input id="gV" class="inp precio num" inputmode="numeric" value="${fmt(g.valor)}"></div>
+    <p class="aviso" id="gAviso" role="alert"></p>
+    <button class="btn gs" id="gGuardar" style="height:58px;font-size:18px">Guardar cambios</button>
+    <div id="gBorrarZona"><button class="link-rojo" id="gBorrar" style="width:100%">Borrar este gasto</button></div>`);
+  $('#gC', h).oninput = e => { s.concepto = e.target.value; };
+  $('#gV', h).oninput = e => { s.valor = pesos(e.target.value); };
+  $('#gV', h).onblur = e => { if (s.valor) e.target.value = fmt(s.valor); };
+  $('#gGuardar', h).onclick = () => {
+    if (!s.concepto.trim() || !s.valor) { $('#gAviso', h).textContent = 'Escribe en qué y cuánto.'; return; }
+    Object.assign(g, { concepto: s.concepto.trim(), valor: s.valor }); guardar(); cerrarHoja(); pintar(); toast('Cambios guardados');
+  };
+  $('#gBorrar', h).onclick = () => {
+    $('#gBorrarZona', h).innerHTML = `<div class="confirmar"><p>¿Borrar el gasto «${esc(g.concepto)} · ${fmt(g.valor)}»?</p>
+      <div class="dos"><button class="btn claro" id="gNo" style="height:48px">No</button><button class="btn rojo" id="gSi" style="height:48px;font-size:17px">Sí, borrar</button></div></div>`;
+    $('#gNo', h).onclick = () => cerrarHoja();
+    $('#gSi', h).onclick = () => {
+      const copia = { ...g };
+      db.gastos = db.gastos.filter(x => x.id !== g.id); guardar(); cerrarHoja(); pintar();
+      toast('Gasto borrado', () => { db.gastos.push(copia); guardar(); pintar(); });
+    };
+  };
+}
+
+/* ---------- Cierre de caja ---------- */
+function vCierre(app) {
+  const f = vista.f || hoy(), d = delDia(f), c = db.cierres[f];
+  const esHoy = f === hoy();
+  let contado = c ? c.contado : 0;
+  app.innerHTML = `
+  <div class="barra">${esHoy ? '' : `<button class="redondo" id="volver" aria-label="Volver">${I.atras}</button>`}<div><h1>Cierre de caja</h1><div class="sub">${fechaLarga(f)}</div></div></div>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:10px">
+    <span class="paso-t">1 · Lo que vendiste</span>
+    <div class="renglon"><span>Ventas en efectivo</span><b class="num" style="color:var(--ef-osc)">${fmt(d.ef)}</b></div>
+    <div class="renglon"><span>Ventas por Nequi</span><b class="num" style="color:var(--nq-osc)">${fmt(d.nq)}</b></div>
+  </section>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:10px">
+    <span class="paso-t">2 · Lo que sacaste de la caja</span>
+    ${d.gastos.length ? d.gastos.map(g => `<div class="renglon"><span>${esc(g.concepto)}</span><b class="num" style="color:var(--gs)">${fmt(-g.valor)}</b></div>`).join('') : '<span class="nota">No anotaste gastos este día.</span>'}
+    ${esHoy ? '<button class="btn claro" id="otroGasto" style="height:44px;font-size:15px;border-style:dashed">+ Anotar otro gasto</button>' : ''}
+  </section>
+  <section class="tarjeta debe" style="display:flex;flex-direction:column;gap:12px">
+    <span class="paso-t">3 · Lo que debes tener</span>
+    <div class="renglon" style="align-items:center"><div><div style="font-weight:800">En la caja</div><div class="nota" style="font-size:13px">base 50.000 + efectivo − gastos</div></div><b class="num" style="font-size:28px;color:var(--ef-osc)">${fmt(d.debe)}</b></div>
+    <div class="renglon" style="align-items:center"><span style="font-weight:800">En Nequi</span><b class="num" style="font-size:28px;color:var(--nq-osc)">${fmt(d.nq)}</b></div>
+  </section>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:10px">
+    <label class="paso-t" for="contado">4 · ¿Cuánto contaste en la caja?</label>
+    <input id="contado" class="inp precio num" inputmode="numeric" placeholder="Escribe lo que contaste" value="${c ? fmt(c.contado) : ''}" style="border:2px solid var(--rosa);padding:0 15px;height:58px;font-size:24px">
+    <div id="resultado"></div>
+    <label class="check"><input type="checkbox" id="nqOk" ${c && c.nequiOk ? 'checked' : ''}> Revisé Nequi y me llegaron ${fmt(d.nq)}</label>
+  </section>
+  <p class="aviso pad" id="aviso" role="alert"></p>
+  <div class="pie"><button class="btn" id="cerrar">${c ? 'Guardar de nuevo' : 'Cerrar el día'}</button></div>
+  ${c ? `<p class="nota pad" style="text-align:center">Ya cerraste este día a las ${hora(c.ts)}. Si cambias algo, vuelve a guardar.</p>` : ''}`;
+  function resultado() {
+    const r = $('#resultado');
+    if (!contado) { r.innerHTML = ''; return; }
+    const dif = contado - d.debe;
+    if (dif === 0) r.innerHTML = `<div class="resultado ok">${I.ok}<div><strong>¡Cuadra perfecto!</strong>Separa ${fmt(BASE)} de base para mañana. Lo del día en efectivo son ${fmt(d.debe - BASE)}.</div></div>`;
+    else r.innerHTML = `<div class="resultado mal">${I.ojo}<div><strong>${dif < 0 ? `Faltan ${fmt(-dif)}` : `Sobran ${fmt(dif)}`}</strong>${dif < 0 ? 'Revisa si falta anotar un gasto o si una venta quedó como efectivo y era Nequi.' : 'Revisa si falta anotar una venta o si una venta quedó como Nequi y era efectivo.'}</div></div>`;
+  }
+  resultado();
+  const vol = $('#volver'); if (vol) vol.onclick = () => history.back();
+  const og = $('#otroGasto'); if (og) og.onclick = () => ir('gasto');
+  $('#contado').oninput = e => { contado = pesos(e.target.value); resultado(); };
+  $('#contado').onblur = e => { if (contado) e.target.value = fmt(contado); };
+  $('#contado').onfocus = e => { if (contado) e.target.value = String(contado); };
+  $('#cerrar').onclick = () => {
+    if (!contado) { $('#aviso').textContent = 'Escribe cuánto contaste en la caja.'; $('#contado').focus(); return; }
+    db.cierres[f] = { contado, nequiOk: $('#nqOk').checked, ts: Date.now() };
+    guardar();
+    const e = textoEstado(estadoCierre(f));
+    ir('dia', { f }, !esHoy);
+    toast(`Día cerrado: ${e.t.toLowerCase()}`);
+  };
+}
+
+/* ---------- Informe del día ---------- */
+function vDia(app) {
+  const f = vista.f || hoy(), d = delDia(f), e = textoEstado(estadoCierre(f));
+  const top = aprendidos(d.ventas, 'modelo', 'unit', 1)[0];
+  app.innerHTML = `
+  <div class="barra"><button class="redondo" id="volver" aria-label="Volver">${I.atras}</button><div><h1>${fechaLarga(f)}</h1><div class="sub ${e.cl}">${db.cierres[f] ? `Caja cerrada · ${e.t.toLowerCase()}` : 'Caja sin cerrar'}</div></div></div>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:12px">
+    <div class="renglon"><span class="etq" style="font-size:16px">Vendido</span><b class="num" style="font-size:32px">${fmt(d.total)}</b></div>
+    <div class="tres"><div class="caja c-ef"><b>Efectivo</b><span class="num">${fmt(d.ef)}</span></div><div class="caja c-nq"><b>Nequi</b><span class="num">${fmt(d.nq)}</span></div><div class="caja c-gs"><b>Gastos</b><span class="num">${fmt(d.gs)}</span></div></div>
+    <span class="nota">${d.prendas} ${d.prendas === 1 ? 'prenda' : 'prendas'} en ${d.ventas.length} ${d.ventas.length === 1 ? 'venta' : 'ventas'}${top ? ` · la que más salió: ${esc(top.nombre)} (${top.n})` : ''}</span>
+  </section>
+  <div class="titulo2" style="margin-bottom:2px"><h2>Lo que se vendió</h2></div>
+  <p class="nota" style="margin:0 20px 8px">Toca una venta para cambiarla o borrarla.</p>
+  <div class="lista">${d.ventas.length ? d.ventas.map((v, i) => `<button class="fila" data-v="${v.id}"><span class="n">${i + 1}</span><span class="m">${nombreVenta(v)}</span>${tagPago(v)}<span class="v num">${fmt(v.total)}</span></button>`).join('') : '<div class="vacio">No hay ventas este día.</div>'}</div>
+  <div class="titulo2"><h2>Gastos</h2></div>
+  <div class="lista">${d.gastos.length ? d.gastos.map(g => `<button class="fila gasto" data-g="${g.id}"><span class="m">${esc(g.concepto)}</span><span class="v num">${fmt(-g.valor)}</span></button>`).join('') : '<div class="vacio">Sin gastos.</div>'}</div>
+  <div class="acciones">
+    <button class="btn claro" id="irCierre">${db.cierres[f] ? 'Ver el cierre de caja' : 'Hacer el cierre de caja'}</button>
+    <button class="btn" id="compartir" style="height:58px;font-size:18px">Compartir este informe</button>
+  </div>`;
+  $('#volver').onclick = () => history.back();
+  app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
+  app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => hojaGasto(b.dataset.g));
+  $('#irCierre').onclick = () => ir('cierre', { f });
+  $('#compartir').onclick = () => compartirTexto(textoInforme(f));
+}
+function textoInforme(f) {
+  const d = delDia(f), e = textoEstado(estadoCierre(f));
+  const l = [`Ventas ${fechaLarga(f)}`, ''];
+  d.ventas.forEach((v, i) => l.push(`${i + 1}. ${v.cant > 1 ? v.cant + ' ' : ''}${v.modelo} — ${fmt(v.total)} (${v.ef && v.nq ? `efectivo ${fmt(v.ef)} + Nequi ${fmt(v.nq)}` : v.nq ? 'Nequi' : 'efectivo'})`));
+  l.push('', `Efectivo: ${fmt(d.ef)}`, `Nequi: ${fmt(d.nq)}`);
+  if (d.gastos.length) { l.push('', 'Gastos:'); d.gastos.forEach(g => l.push(`- ${g.concepto}: ${fmt(g.valor)}`)); }
+  l.push('', `TOTAL VENDIDO: ${fmt(d.total)} (${d.prendas} prendas)`, `En caja debía haber: ${fmt(d.debe)} (con la base de ${fmt(BASE)})`);
+  if (db.cierres[f]) l.push(`Cierre: ${e.t}`);
+  return l.join('\n');
+}
+async function compartirTexto(t) {
+  try {
+    if (navigator.share) { await navigator.share({ text: t }); return; }
+    await navigator.clipboard.writeText(t); toast('Copiado. Pégalo en WhatsApp.');
+  } catch (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir.'); }
+}
+
+/* ---------- Historial ---------- */
+let rango = null;
+function rangoDe(tipo) {
+  const h = new Date(), f = fechaDe;
+  if (tipo === 'semana') { const l = new Date(h); l.setDate(h.getDate() - ((h.getDay() + 6) % 7)); return { tipo, desde: f(l), hasta: f(h) }; }
+  if (tipo === 'mes') return { tipo, desde: f(new Date(h.getFullYear(), h.getMonth(), 1)), hasta: f(h) };
+  if (tipo === 'pasado') return { tipo, desde: f(new Date(h.getFullYear(), h.getMonth() - 1, 1)), hasta: f(new Date(h.getFullYear(), h.getMonth(), 0)) };
+  return null;
+}
+function vHistorial(app) {
+  if (!rango) rango = rangoDe('mes');
+  const mesAct = cap(MESES[new Date().getMonth()]), mesAnt = cap(MESES[(new Date().getMonth() + 11) % 12]);
+  const ventas = db.ventas.filter(v => v.fecha >= rango.desde && v.fecha <= rango.hasta);
+  const gastos = db.gastos.filter(g => g.fecha >= rango.desde && g.fecha <= rango.hasta);
+  const dias = [...new Set([...ventas.map(v => v.fecha), ...gastos.map(g => g.fecha)])].sort().reverse();
+  const ef = ventas.reduce((s, v) => s + v.ef, 0), nq = ventas.reduce((s, v) => s + v.nq, 0);
+  const prendas = ventas.reduce((s, v) => s + v.cant, 0), gs = gastos.reduce((s, g) => s + g.valor, 0);
+  const conVentas = new Set(ventas.map(v => v.fecha)).size;
+  const titulo = rango.desde === rango.hasta ? fechaLarga(rango.desde) : `Del ${fechaCorta(rango.desde)} al ${fechaCorta(rango.hasta)}`;
+  app.innerHTML = `
+  <div class="top"><h1>Historial</h1></div>
+  <div class="chips" style="margin:8px 16px 0">
+    <button class="chip ${rango.tipo === 'semana' ? 'si' : ''}" data-r="semana">Esta semana</button>
+    <button class="chip ${rango.tipo === 'mes' ? 'si' : ''}" data-r="mes">${mesAct}</button>
+    <button class="chip ${rango.tipo === 'pasado' ? 'si' : ''}" data-r="pasado">${mesAnt}</button>
+  </div>
+  <div class="fechas">
+    <label><span>DESDE</span><input type="date" id="desde" value="${rango.desde}" max="${hoy()}"></label>
+    <label><span>HASTA</span><input type="date" id="hasta" value="${rango.hasta}" max="${hoy()}"></label>
+  </div>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:14px">
+    <div><div class="etq">Vendido · ${titulo}</div><div class="grande num" style="font-size:40px">${fmt(ef + nq)}</div>
+      <div class="etq" style="font-weight:600">${prendas} prendas · ${conVentas} ${conVentas === 1 ? 'día' : 'días'}${conVentas ? ` · promedio ${fmt((ef + nq) / conVentas)} por día` : ''}</div></div>
+    <div class="dos"><div class="caja c-ef"><b>Efectivo</b><span class="num">${fmt(ef)}</span></div><div class="caja c-nq"><b>Nequi</b><span class="num">${fmt(nq)}</span></div></div>
+    ${gs ? `<div class="renglon" style="font-size:16px"><span>Gastos de la caja</span><b class="num" style="color:var(--gs)">${fmt(-gs)}</b></div>` : ''}
+  </section>
+  <div class="titulo2"><h2>Día por día</h2></div>
+  <div class="lista">${dias.length ? dias.map(f => { const d = delDia(f), e = textoEstado(estadoCierre(f)); return `<button class="fila dia" data-f="${f}"><span class="m"><span>${fechaLarga(f)}</span><small class="${e.cl}">${e.t}</small></span><span class="v num" style="font-size:17px">${fmt(d.total)}</span></button>`; }).join('') : '<div class="vacio">No hay ventas en estas fechas.</div>'}</div>
+  ${ventas.length || gastos.length ? '<div class="pie"><button class="btn claro" id="excel">Bajar Excel de estas fechas</button></div>' : ''}`;
+  app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rango = rangoDe(b.dataset.r); pintar(); });
+  const cambio = () => {
+    let a = $('#desde').value, b = $('#hasta').value;
+    if (!a || !b) return;
+    if (a > b) [a, b] = [b, a];
+    rango = { tipo: 'libre', desde: a, hasta: b }; pintar();
+  };
+  $('#desde').onchange = cambio; $('#hasta').onchange = cambio;
+  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => ir('dia', { f: b.dataset.f }));
+  const ex = $('#excel'); if (ex) ex.onclick = () => bajarExcel(ventas, gastos);
+}
+async function bajarExcel(ventas, gastos) {
+  const q = s => `"${String(s).replace(/"/g, '""')}"`;
+  const filas = [['Fecha', 'Hora', 'Tipo', 'Detalle', 'Cantidad', 'Precio c/u', 'Total', 'Efectivo', 'Nequi'].join(';')];
+  const todo = [...ventas.map(v => ({ ...v, tipo: 'Venta' })), ...gastos.map(g => ({ ...g, tipo: 'Gasto' }))].sort((a, b) => a.ts - b.ts);
+  for (const x of todo) {
+    if (x.tipo === 'Venta') filas.push([x.fecha, hora(x.ts), 'Venta', q(x.modelo), x.cant, x.unit, x.total, x.ef, x.nq].join(';'));
+    else filas.push([x.fecha, hora(x.ts), 'Gasto', q(x.concepto), '', '', -x.valor, -x.valor, ''].join(';'));
+  }
+  const nombre = `ventas-kamila-${rango.desde}-a-${rango.hasta}.csv`;
+  const blob = new Blob(['\ufeff' + filas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  try {
+    const file = new File([blob], nombre, { type: 'text/csv' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: nombre }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- Arranque ---------- */
+history.replaceState(vista, '');
+pintar();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
