@@ -132,17 +132,17 @@ function pintar() {
   document.body.classList.toggle('sin-nav', !conNav);
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('si', b.dataset.ir === vista.v));
   if (!db.bienvenida) return vBienvenida(app);
-  ({ hoy: vHoy, dictado: vDictado, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
+  ({ hoy: vHoy, dictado: vDictado, foto: vFoto, ajustes: vAjustes, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
 }
 
 /* ---------- Aviso flotante con Deshacer ---------- */
 let toastT = null;
-function toast(msg, deshacer) {
+function toast(msg, deshacer, etiqueta = 'Deshacer') {
   document.querySelectorAll('.toast').forEach(t => t.remove());
   clearTimeout(toastT);
   const t = document.createElement('div');
   t.className = 'toast'; t.setAttribute('role', 'status');
-  t.innerHTML = `<span>${msg}</span>${deshacer ? '<button>Deshacer</button>' : ''}`;
+  t.innerHTML = `<span>${msg}</span>${deshacer ? `<button>${etiqueta}</button>` : ''}`;
   if (deshacer) t.querySelector('button').onclick = () => { deshacer(); t.remove(); };
   document.body.appendChild(t);
   toastT = setTimeout(() => t.remove(), deshacer ? 6000 : 3000);
@@ -168,7 +168,9 @@ function vHoy(app) {
   const f = hoy(), d = delDia(f), e = textoEstado(estadoCierre(f));
   const ultimas = d.ventas.slice(-5).reverse();
   app.innerHTML = `
-  <div class="top"><div><div class="fecha">${fechaLarga(f)}</div><h1>Hola, Kamila</h1></div><div class="flor">${I.flor(26)}</div></div>
+  <div class="top"><div><div class="fecha">${fechaLarga(f)}</div><h1>Hola, Kamila</h1></div><div class="flor" id="flor">${I.flor(26)}</div></div>
+  ${pocoSaldo() ? '<div class="alerta" style="margin:10px 16px 0">Queda poco saldo para leer fotos del cuaderno. Avísale a Jacobo.</div>' : ''}
+  ${pendientes().length ? `<div class="alerta" style="margin:10px 16px 0">Tienes ${pendientes().length === 1 ? 'una foto' : pendientes().length + ' fotos'} sin leer: la leo cuando haya internet.</div>` : ''}
   <section class="tarjeta" style="display:flex;flex-direction:column;gap:14px">
     <div><div class="etq">Vendido hoy</div><div class="grande num">${fmt(d.total)}</div>
       <div class="etq" style="font-weight:600">${d.prendas} ${d.prendas === 1 ? 'prenda' : 'prendas'} · ${d.ventas.length} ${d.ventas.length === 1 ? 'venta' : 'ventas'}${db.cierres[f] ? ` · <span class="${e.cl}" style="font-weight:800">Caja cerrada: ${e.t.toLowerCase()}</span>` : ''}</div></div>
@@ -190,7 +192,11 @@ function vHoy(app) {
   $('#aVenta').onclick = () => ir('venta');
   $('#aGasto').onclick = () => ir('gasto');
   $('#aDictar').onclick = () => empezarDictado(false);
-  $('#aFoto').onclick = () => toast('La foto del cuaderno llega pronto.');
+  $('#aFoto').onclick = () => tomarFoto();
+  const flor = $('#flor'); let tFlor = null;
+  flor.addEventListener('pointerdown', () => { tFlor = setTimeout(() => ir('ajustes'), 700); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => flor.addEventListener(ev, () => clearTimeout(tFlor)));
+  flor.addEventListener('contextmenu', e => e.preventDefault());
   const vt = $('#verTodas'); if (vt) vt.onclick = () => ir('dia', { f });
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
 }
@@ -384,6 +390,121 @@ function vDictado(app) {
   });
   const no = $('#dNo'); if (no) no.onclick = () => { pararCuenta(); dict = null; history.back(); };
   const si = $('#dSi'); if (si) si.onclick = () => { pararCuenta(); guardarDictado(); };
+}
+
+/* ---------- Revisar la foto del cuaderno ---------- */
+function vFoto(app) {
+  if (!hoja) { ir('hoy', {}, true); return; }
+  const h = hoja;
+  const barra = `<div class="barra"><button class="redondo" id="fVolver" aria-label="Volver">${I.atras}</button><h1>${h.estado === 'lista' ? 'Revisa tu hoja' : 'Foto de la hoja'}</h1></div>`;
+  const mini = h.imagen ? `<img src="${h.imagen}" alt="Tu foto" class="mini-foto">` : '<div class="mini-foto"></div>';
+  if (h.estado !== 'lista') {
+    app.innerHTML = `${barra}
+    <section class="tarjeta" style="display:flex;gap:14px;align-items:center">${mini}
+      <div style="display:flex;flex-direction:column;gap:4px">
+        ${h.estado === 'leyendo' ? `<b style="font-size:18px">${h.otraVez ? 'Revisando otra vez…' : 'Leyendo tu hoja…'}</b><span class="nota">${h.otraVez ? 'Algo no cuadraba: la estoy leyendo con más cuidado.' : 'Tarda unos segundos.'}</span><div class="barrita cargando" aria-hidden="true"><div></div></div>`
+        : h.estado === 'espera' ? '<b style="font-size:18px">Sin internet</b><span class="nota">Guardé la foto. La leo sola cuando vuelva la señal y te aviso.</span>'
+        : `<b style="font-size:18px">No se pudo</b><span class="nota">${esc(h.err)}</span>`}
+      </div></section>
+    ${h.estado === 'leyendo' ? '' : '<div class="acciones"><button class="btn" id="fOtra">Tomar otra foto</button><button class="btn claro" id="fSalir">Volver al inicio</button></div>'}`;
+    $('#fVolver').onclick = () => { hoja = null; history.back(); };
+    const o = $('#fOtra'); if (o) o.onclick = () => { hoja = null; history.back(); setTimeout(tomarFoto, 50); };
+    const s = $('#fSalir'); if (s) s.onclick = () => { hoja = null; history.back(); };
+    return;
+  }
+  const falta = it => !it.modelo ? 'Falta el modelo' : !it.unit ? 'Falta el precio' : !it.pago ? 'Falta cómo pagó' : '';
+  const dudosas = h.items.map((it, i) => ({ it, i })).filter(x => falta(x.it) || x.it.duda);
+  const listas = h.items.filter(completa);
+  const ef = listas.reduce((a, it) => a + montos(it).ef, 0), nq = listas.reduce((a, it) => a + montos(it).nq, 0);
+  const todas = h.items.length && listas.length === h.items.length;
+  const repetida = yaPasada(h.items, h.fecha);
+  const fila = (it, i) => `<button class="fila${falta(it) || it.duda ? ' incompleta' : ''}" data-i="${i}"><span class="n">${i + 1}</span>
+      <span class="m">${esc(it.modelo || '¿?')}${it.cant > 1 ? `<span class="x">×${it.cant}</span>` : ''}${falta(it) ? `<small class="mal-t" style="display:block;font-size:13px">${falta(it)}</small>` : it.duda ? `<small class="mal-t" style="display:block;font-size:13px">${esc(it.duda)}</small>` : ''}</span>
+      ${it.pago ? tagPago({ ef: it.pago !== 'nq', nq: it.pago !== 'ef' }) : ''}<span class="v num">${it.unit ? fmt(it.cant * it.unit) : '—'}</span></button>`;
+  app.innerHTML = `${barra}
+  <section class="tarjeta" style="display:flex;gap:14px;align-items:center">${mini}
+    <div style="display:flex;flex-direction:column;gap:3px"><b style="font-size:18px">Leí ${h.items.length} ${h.items.length === 1 ? 'venta' : 'ventas'}</b>
+    ${h.fechaHoja ? `<span class="nota">Hoja del ${fechaCorta(h.fechaHoja)}</span>` : ''}<span class="nota ok-t" style="font-weight:800">Lista en ${h.segundos} ${h.segundos === 1 ? 'segundo' : 'segundos'}</span></div>
+  </section>
+  ${h.fechaHoja && h.fechaHoja !== hoy() ? `<div class="campo"><span class="lb">¿En qué día la guardo?</span><div class="chips">
+    <button class="chip ${h.fecha === h.fechaHoja ? 'si' : ''}" data-fe="${h.fechaHoja}">${fechaLarga(h.fechaHoja)} (la de la hoja)</button>
+    <button class="chip ${h.fecha === hoy() ? 'si' : ''}" data-fe="${hoy()}">Hoy</button></div></div>` : ''}
+  ${repetida ? `<div class="alerta">Parece que esta hoja ya la pasaste: ese día ya están casi todas estas ventas. Si la guardas, quedarían repetidas.</div>` : ''}
+  ${dudosas.length ? `<div class="alerta">Mira ${dudosas.length === 1 ? 'esta' : `estas ${dudosas.length}`} primero: tócala${dudosas.length === 1 ? '' : 's'} para revisar.</div>
+    <div class="lista" style="margin-top:10px">${dudosas.map(x => fila(x.it, x.i)).join('')}</div>` : ''}
+  <div class="titulo2"><h2>Todas las ventas</h2></div>
+  <div class="lista">${h.items.map(fila).join('') || '<div class="vacio">No encontré ventas en la foto.</div>'}</div>
+  <p class="nota pad">Toca cualquier línea para cambiarla o quitarla.</p>
+  <div class="pie">
+    <div class="tres" style="margin-bottom:10px"><div class="caja c-ef"><b>Efectivo</b><span class="num">${fmt(ef)}</span></div><div class="caja c-nq"><b>Nequi</b><span class="num">${fmt(nq)}</span></div><div class="caja c-ro"><b>Total</b><span class="num">${fmt(ef + nq)}</span></div></div>
+    ${todas ? '' : '<p class="nota" style="text-align:center;margin:0 0 10px">Completa las líneas marcadas para poder guardar.</p>'}
+    <button class="btn" id="fGuardar" ${todas ? '' : 'disabled'}>Guardar ${h.items.length === 1 ? 'la venta' : `las ${h.items.length} ventas`}</button>
+  </div>`;
+  $('#fVolver').onclick = () => { hoja = null; history.back(); };
+  app.querySelectorAll('[data-fe]').forEach(b => b.onclick = () => { h.fecha = b.dataset.fe; pintar(); });
+  app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i, it = h.items[i];
+    hojaEditar(it, {
+      titulo: `Línea ${i + 1} de la hoja`, sub: it.duda ? esc(it.duda) : '', guardarTxt: 'Listo',
+      onGuardar: s => { h.items[i] = { ...it, ...s, duda: '' }; pintar(); },
+      borrarTxt: 'Quitar esta línea', confirmarTxt: `¿Quitar «${esc(it.modelo || 'esta línea')}» de la lista?`,
+      onBorrar: () => { h.items.splice(i, 1); pintar(); },
+    });
+  });
+  $('#fGuardar').onclick = () => {
+    const base = h.fecha === hoy() ? Date.now() : aFecha(h.fecha).getTime() + 12 * 3600e3;
+    const nuevas = h.items.map((it, i) => ({ ...crearVenta(it), fecha: h.fecha, ts: base + i }));
+    db.ventas.push(...nuevas); guardar();
+    const ids = new Set(nuevas.map(v => v.id)), f = h.fecha;
+    hoja = null;
+    volverCon(() => {
+      toast(`Guardadas ${nuevas.length} ventas · ${fmt(nuevas.reduce((a, v) => a + v.total, 0))}${f !== hoy() ? ' (' + fechaCorta(f) + ')' : ''}`, () => { db.ventas = db.ventas.filter(x => !ids.has(x.id)); guardar(); pintar(); });
+      setTimeout(revisarPendientes, 800);
+    });
+  };
+}
+
+/* ---------- Ajustes (para Jacobo): se abren dejando presionada la flor del inicio ---------- */
+function vAjustes(app) {
+  const s = saldoGuardado();
+  app.innerHTML = `
+  <div class="barra"><button class="redondo" id="aVolver" aria-label="Volver">${I.atras}</button><h1>Ajustes</h1></div>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:10px">
+    <label for="clave" class="paso-t">Clave de la tienda</label>
+    <input id="clave" class="inp" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" value="${esc(claveTienda())}">
+    <button class="btn" id="aProbar" style="height:52px;font-size:17px">Guardar y probar</button>
+    <p class="nota" id="aEstado">${claveTienda() ? 'Hay una clave guardada.' : 'Sin clave, la foto del cuaderno no funciona.'}</p>
+  </section>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:10px">
+    <span class="paso-t">Saldo para leer fotos</span>
+    <div id="aSaldo" class="nota">${s ? textoSaldo(s) : 'Toca «Guardar y probar» para verlo.'}</div>
+    <label for="recarga" style="font-size:15px;font-weight:800">Recargué para Kamila (US$)</label>
+    <div style="display:flex;gap:8px"><input id="recarga" class="inp num" inputmode="decimal" placeholder="Ej.: 10" style="flex:1"><button class="btn claro" id="aRecarga" style="width:auto;padding:0 18px;height:56px">Sumar</button></div>
+    <p class="nota">Cuando queden menos de US$${POCO_SALDO_USD} (≈ $5.000), a Kamila le sale «avísale a Jacobo».</p>
+  </section>
+  <section class="tarjeta" style="display:flex;flex-direction:column;gap:6px">
+    <span class="paso-t">Este celular</span>
+    <span class="nota">${db.ventas.length} ventas y ${db.gastos.length} gastos guardados.</span>
+  </section>`;
+  $('#aVolver').onclick = () => history.back();
+  $('#aProbar').onclick = async () => {
+    localStorage.setItem(CLAVE_TIENDA, $('#clave').value.trim().toUpperCase());
+    $('#aEstado').textContent = 'Probando…';
+    try { const r = await pedir('/saldo'); guardarSaldo(r); $('#aEstado').textContent = 'Clave correcta. La foto del cuaderno quedó activada.'; $('#aSaldo').textContent = textoSaldo(r); }
+    catch (e) { $('#aEstado').textContent = e.codigo === 'clave' ? 'Esa clave no es. Revísala.' : 'No hay conexión con el servidor. Revisa el internet.'; }
+  };
+  $('#aRecarga').onclick = async () => {
+    const usd = parseFloat(String($('#recarga').value).replace(',', '.'));
+    if (!(usd > 0)) return;
+    try {
+      const act = await pedir('/saldo');
+      const r = await pedir('/saldo', { method: 'POST', body: JSON.stringify({ asignado: Math.round((act.restante + usd) * 100) / 100, reiniciar: true }) });
+      guardarSaldo(r); $('#aSaldo').textContent = textoSaldo(r); $('#recarga').value = ''; toast(`Listo: quedan US$${r.restante.toFixed(2)} para fotos`);
+    } catch (e) { toast('No se pudo guardar la recarga.'); }
+  };
+}
+function textoSaldo(s) {
+  return `Quedan US$${s.restante.toFixed(2)} de US$${s.asignado.toFixed(2)} · ${s.fotos} ${s.fotos === 1 ? 'foto leída' : 'fotos leídas'} (US$${s.gastado.toFixed(3)} gastados).`;
 }
 
 /* ---------- Anotar gasto ---------- */
@@ -732,4 +853,5 @@ async function bajarExcel(ventas, gastos) {
 /* ---------- Arranque ---------- */
 history.replaceState(vista, '');
 pintar();
+setTimeout(revisarPendientes, 2000);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

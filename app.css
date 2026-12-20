@@ -183,3 +183,10 @@ nav.abajo svg{stroke:currentColor}
 .barrita{height:8px;border-radius:4px;background:#F8E1E8;overflow:hidden;margin-top:6px}
 .barrita div{width:0;height:8px;border-radius:4px;background:var(--rosa)}
 .fila.incompleta{background:#FFF8EE}
+
+/* Foto */
+.mini-foto{width:64px;height:84px;flex-shrink:0;border-radius:10px;object-fit:cover;background:#EEF6EF;border:1px solid #CFE3D3}
+.alerta{margin:14px 16px 0;background:#FFF4E5;border:1px solid #F2C98F;border-radius:18px;padding:12px 14px;font-size:15px;line-height:21px;font-weight:700;color:#6B3A10}
+.barrita.cargando div{width:40%}
+@media (prefers-reduced-motion: no-preference){.barrita.cargando div{animation:vaiven 1.2s ease-in-out infinite alternate}@keyframes vaiven{from{margin-left:0}to{margin-left:60%}}}
+#flor{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}

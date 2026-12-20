@@ -1,6 +1,6 @@
 // Primero la red (para que siempre llegue la versión nueva); si no hay señal, lo guardado.
-const CACHE = 'kamila-v3';
-const BASE = ['./', 'index.html', 'app.css', 'app.js', 'voz.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'kamila-v4';
+const BASE = ['./', 'index.html', 'app.css', 'app.js', 'voz.js', 'foto.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));
 });
@@ -9,6 +9,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  if (new URL(e.request.url).hostname.endsWith('workers.dev')) return;   // el servidor de la tienda va directo
   const mio = new URL(e.request.url).origin === location.origin;
   e.respondWith(
     (mio ? fetch(e.request.url, { cache: 'no-store' }) : fetch(e.request))
