@@ -14,7 +14,7 @@ function cargar() {
   return { ventas: [], gastos: [], cierres: {}, bienvenida: false };
 }
 let db = cargar();
-function guardar() { localStorage.setItem(CLAVE, JSON.stringify(db)); }
+function guardar() { localStorage.setItem(CLAVE, JSON.stringify(db)); if (typeof nubeMarcar === 'function') nubeMarcar(); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -485,12 +485,15 @@ function vAjustes(app) {
   <section class="tarjeta" style="display:flex;flex-direction:column;gap:6px">
     <span class="paso-t">Este celular</span>
     <span class="nota">${db.ventas.length} ventas y ${db.gastos.length} gastos guardados.</span>
+    <span class="nota nube-estado">${textoNube()}</span>
+    <button class="btn claro" id="aSubir" style="height:52px;font-size:17px">Guardar copia ahora</button>
   </section>`;
   $('#aVolver').onclick = () => history.back();
+  $('#aSubir').onclick = async () => { localStorage.setItem('kamila-nube-pend', '1'); await nubeRevisar(); await nubeSubir(); toast(textoNube() || 'Primero pon la clave de la tienda.'); };
   $('#aProbar').onclick = async () => {
     localStorage.setItem(CLAVE_TIENDA, $('#clave').value.trim().toUpperCase());
     $('#aEstado').textContent = 'Probando…';
-    try { const r = await pedir('/saldo'); guardarSaldo(r); $('#aEstado').textContent = 'Clave correcta. La foto del cuaderno quedó activada.'; $('#aSaldo').textContent = textoSaldo(r); }
+    try { const r = await pedir('/saldo'); guardarSaldo(r); $('#aEstado').textContent = 'Clave correcta. La foto del cuaderno y la copia en la nube quedaron activadas.'; nubeRevisar(); $('#aSaldo').textContent = textoSaldo(r); }
     catch (e) { $('#aEstado').textContent = e.codigo === 'clave' ? 'Esa clave no es. Revísala.' : 'No hay conexión con el servidor. Revisa el internet.'; }
   };
   $('#aRecarga').onclick = async () => {
@@ -821,7 +824,8 @@ function vHistorial(app) {
   </section>
   <div class="titulo2"><h2>Día por día</h2></div>
   <div class="lista">${dias.length ? dias.map(f => { const d = delDia(f), e = textoEstado(estadoCierre(f)); return `<button class="fila dia" data-f="${f}"><span class="m"><span>${fechaLarga(f)}</span><small class="${e.cl}">${e.t}</small></span><span class="v num" style="font-size:17px">${fmt(d.total)}</span></button>`; }).join('') : '<div class="vacio">No hay ventas en estas fechas.</div>'}</div>
-  ${ventas.length || gastos.length ? '<div class="pie"><button class="btn claro" id="excel">Bajar Excel de estas fechas</button></div>' : ''}`;
+  ${ventas.length || gastos.length ? '<div class="pie"><button class="btn claro" id="excel">Bajar Excel de estas fechas</button></div>' : ''}
+  ${claveTienda() ? `<p class="nota pad nube-estado" style="text-align:center">${textoNube()}</p>` : ''}`;
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rango = rangoDe(b.dataset.r); pintar(); });
   const cambio = () => {
     let a = $('#desde').value, b = $('#hasta').value;
@@ -854,4 +858,5 @@ async function bajarExcel(ventas, gastos) {
 history.replaceState(vista, '');
 pintar();
 setTimeout(revisarPendientes, 2000);
+setTimeout(nubeRevisar, 1200);
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
