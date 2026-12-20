@@ -100,6 +100,7 @@ const I = {
   cam: '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C2416B" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   gasto: '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#A65A1E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>',
   flor: s => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="#C2416B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c1.5-3 5-3 5 0s-3 4-5 6c-2-2-5-3-5-6s3.5-3 5 0z"/><path d="M12 13v8"/><path d="M12 17c-2-1-4-1-5 0"/></svg>`,
+  cerrar: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3D1F2B" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   ok: '<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
   ojo: '<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>',
 };
@@ -112,14 +113,14 @@ let pendiente = null;          // aviso que se muestra al volver a la pantalla a
 const quitarAvisos = () => document.querySelectorAll('.toast').forEach(t => t.remove());
 function volverCon(fn) { pendiente = fn; history.back(); }
 function ir(v, extra = {}, reemplazar = false) {
-  quitarAvisos();
+  quitarAvisos(); pararCuenta();
   vista = { v, ...extra };
   if (reemplazar) history.replaceState(vista, ''); else history.pushState(vista, '');
   pintar();
   window.scrollTo(0, 0);
 }
 window.addEventListener('popstate', e => {
-  vista = e.state || { v: 'hoy' }; cerrarHoja(); quitarAvisos(); pintar();
+  vista = e.state || { v: 'hoy' }; cerrarHoja(); quitarAvisos(); pararCuenta(); pintar();
   if (pendiente) { const f = pendiente; pendiente = null; f(); }
 });
 document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => ir(b.dataset.ir, b.dataset.ir === 'cierre' ? { f: hoy() } : {})));
@@ -131,7 +132,7 @@ function pintar() {
   document.body.classList.toggle('sin-nav', !conNav);
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('si', b.dataset.ir === vista.v));
   if (!db.bienvenida) return vBienvenida(app);
-  ({ hoy: vHoy, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
+  ({ hoy: vHoy, dictado: vDictado, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
 }
 
 /* ---------- Aviso flotante con Deshacer ---------- */
@@ -188,7 +189,7 @@ function vHoy(app) {
   ${ultimas.length ? '<p class="nota pad">Toca una venta para cambiarla o borrarla.</p>' : ''}`;
   $('#aVenta').onclick = () => ir('venta');
   $('#aGasto').onclick = () => ir('gasto');
-  $('#aDictar').onclick = () => toast('Dictar llega en la próxima parte.');
+  $('#aDictar').onclick = () => empezarDictado(false);
   $('#aFoto').onclick = () => toast('La foto del cuaderno llega pronto.');
   const vt = $('#verTodas'); if (vt) vt.onclick = () => ir('dia', { f });
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
@@ -200,6 +201,7 @@ function vVenta(app) {
   const top = modelosTop();
   app.innerHTML = `
   <div class="barra"><button class="redondo" id="volver" aria-label="Volver">${I.atras}</button><h1>Nueva venta</h1></div>
+  <button class="dictar" id="vMic"><span class="bola">${I.mic('#fff')}</span><span><b>Toca y díctala</b><small>Ej.: «dos Lili a 25 mil, Nequi»</small></span></button>
   <div class="campo">
     <label for="modelo">¿Qué vendiste?</label>
     <input id="modelo" class="inp" list="modelosL" autocomplete="off" autocapitalize="sentences" placeholder="Ej.: Lili">
@@ -240,6 +242,7 @@ function vVenta(app) {
     $('#pista').textContent = p ? `La última vez lo dejaste a ${fmt(p)}. Si hoy es otro precio, cámbialo.` : 'Puedes escribir «25» y queda $25.000.';
   }
   $('#volver').onclick = () => history.back();
+  $('#vMic').onclick = () => empezarDictado(true);
   $('#modelo').oninput = e => {
     s.modelo = e.target.value;
     const p = ultimoPrecio(s.modelo);
@@ -267,11 +270,120 @@ function vVenta(app) {
     if (!s.unit) { aviso.textContent = 'Falta el precio.'; $('#unit').focus(); return; }
     if (!s.pago) { aviso.textContent = 'Elige si fue en efectivo, Nequi o las dos.'; return; }
     if (s.pago === 'mx' && (s.efMx <= 0 || s.efMx >= t)) { aviso.textContent = `Lo de efectivo debe ser menos que ${fmt(t)}.`; $('#efMx').focus(); return; }
-    const ef = s.pago === 'ef' ? t : s.pago === 'mx' ? s.efMx : 0;
-    const v = { id: nuevoId(), fecha: hoy(), ts: Date.now(), modelo: nombreConocido(s.modelo, db.ventas, 'modelo'), cant: s.cant, unit: s.unit, total: t, ef, nq: t - ef };
+    const v = crearVenta(s);
     db.ventas.push(v); guardar();
     volverCon(() => toast(`Guardada: ${esc(v.modelo)} ${fmt(t)}`, () => { db.ventas = db.ventas.filter(x => x.id !== v.id); guardar(); pintar(); }));
   };
+}
+
+function crearVenta(s) {
+  return { id: nuevoId(), fecha: hoy(), ts: Date.now(), modelo: nombreConocido(s.modelo, db.ventas, 'modelo'), cant: s.cant, unit: s.unit, ...montos(s) };
+}
+
+/* ---------- Dictar ventas ---------- */
+let dict = null;        // { estado: 'escuchando'|'listo'|'error', texto, items, err }
+let cuenta = null;      // cuenta regresiva para guardar sola
+function pararCuenta() { if (cuenta) { clearInterval(cuenta.t); cuenta = null; } }
+const completa = it => it.modelo && it.unit > 0 && it.pago && (it.pago !== 'mx' || (it.efMx > 0 && it.efMx < it.cant * it.unit));
+function oirDictado() {
+  pararCuenta();
+  dict.estado = 'escuchando'; dict.err = '';
+  escuchar({
+    parcial: t => { dict.texto = t; const e = $('#dTexto'); if (e) e.textContent = `«${t}»`; },
+    final: t => entenderDictado(t, true),
+    error: (c, t) => { if (t) { entenderDictado(t, true); return; } dict.estado = 'error'; dict.err = mensajeError(c); if (vista.v === 'dictado') pintar(); },
+  });
+}
+function empezarDictado(reemplazar) {
+  dict = { estado: 'escuchando', texto: '', items: [], err: '' };
+  if (!hayVoz()) { dict.estado = 'error'; dict.err = mensajeError('sin-voz'); }
+  else oirDictado();                        // se arranca aquí, dentro del toque (el iPhone lo exige)
+  ir('dictado', {}, reemplazar);
+}
+function entenderDictado(texto, conCuenta) {
+  dict.texto = texto;
+  const nuevos = entenderVentas(texto);
+  dict.items = dict.items.concat(nuevos);
+  dict.estado = nuevos.length ? 'listo' : 'error';
+  dict.err = nuevos.length ? '' : `No entendí una venta en «${texto}». Di el modelo, el precio y cómo pagó.`;
+  if (vista.v !== 'dictado') return;
+  pintar();
+  if (conCuenta && dict.items.length && dict.items.every(completa)) arrancarCuenta();
+}
+function arrancarCuenta() {
+  pararCuenta();
+  const dur = 3000, fin = Date.now() + dur;
+  cuenta = { t: setInterval(() => {
+    const falta = fin - Date.now();
+    const b = $('#dBarra'), x = $('#dCuenta');
+    if (b) b.style.width = `${Math.max(0, 100 - (falta / dur) * 100)}%`;
+    if (x) x.textContent = `Se guarda sola en ${Math.max(1, Math.ceil(falta / 1000))} ${Math.ceil(falta / 1000) === 1 ? 'segundo' : 'segundos'}`;
+    if (falta <= 0) { pararCuenta(); guardarDictado(); }
+  }, 100) };
+  const z = $('#dCuentaZona'); if (z) z.hidden = false;
+}
+function guardarDictado() {
+  const listas = dict.items.filter(completa);
+  if (!listas.length) return;
+  const nuevas = listas.map((it, i) => ({ ...crearVenta(it), ts: Date.now() + i }));
+  db.ventas.push(...nuevas); guardar();
+  const ids = new Set(nuevas.map(v => v.id));
+  const msg = nuevas.length === 1 ? `Guardada: ${esc(nuevas[0].modelo)} ${fmt(nuevas[0].total)}` : `Guardadas ${nuevas.length} ventas · ${fmt(nuevas.reduce((a, v) => a + v.total, 0))}`;
+  dict = null;
+  volverCon(() => toast(msg, () => { db.ventas = db.ventas.filter(x => !ids.has(x.id)); guardar(); pintar(); }));
+}
+function vDictado(app) {
+  if (!dict) { ir('hoy', {}, true); return; }
+  const esc2 = esc;
+  const oyendo = dict.estado === 'escuchando';
+  const todas = dict.items.length && dict.items.every(completa);
+  const falta = it => !it.unit ? 'Falta el precio' : !it.pago ? 'Falta cómo pagó' : it.pago === 'mx' && !completa(it) ? 'Falta cuánto fue en efectivo' : '';
+  app.innerHTML = `
+  <div class="barra"><button class="redondo" id="dCerrar" aria-label="Cerrar">${I.cerrar}</button><h1>Dictar venta</h1></div>
+  <div class="oido">
+    <button class="microfono ${oyendo ? 'oyendo' : ''}" id="dMic" aria-label="${oyendo ? 'Escuchando' : 'Tocar para dictar'}"><span class="onda" aria-hidden="true"></span><span class="bola">${I.mic('#fff').replace(/width="26" height="26"/, 'width="44" height="44"')}</span></button>
+    <span class="nota" style="font-weight:800">${oyendo ? 'Te escucho… di la venta' : dict.estado === 'error' ? '' : dict.items.length ? 'Te escuché:' : 'Toca el micrófono y di la venta'}</span>
+    <p class="dicho" id="dTexto">${dict.texto ? `«${esc2(dict.texto)}»` : oyendo ? '' : 'Ej.: «dos Lili a 25 en efectivo y un crop top por Nequi»'}</p>
+    ${oyendo ? '<button class="btn claro" id="dListo" style="width:auto;padding:0 26px;height:46px">Ya terminé</button>' : ''}
+    ${dict.err ? `<p class="aviso" style="text-align:center;margin:0 18px">${esc2(dict.err)}</p>` : ''}
+  </div>
+  ${dict.items.length ? `<span class="nota" style="margin:20px 20px 8px;font-weight:800">Así lo anoté · toca una para cambiarla</span>
+  <div class="lista">${dict.items.map((it, i) => `<button class="fila${falta(it) ? ' incompleta' : ''}" data-i="${i}">
+      <span class="m">${esc2(it.modelo)}${it.cant > 1 ? `<span class="x">×${it.cant}</span>` : ''}${falta(it) ? `<small class="mal-t" style="display:block;font-size:13px">${falta(it)}</small>` : it.nota ? `<small style="display:block;font-size:13px;color:var(--suave);font-weight:700">${it.nota}</small>` : ''}</span>
+      ${it.pago ? tagPago({ ef: it.pago !== 'nq', nq: it.pago !== 'ef' }) : ''}<span class="v num">${it.unit ? fmt(it.cant * it.unit) : '—'}</span></button>`).join('')}</div>` : ''}
+  <form class="escribir" id="dForm">
+    <label for="dEscrito" class="nota" style="font-weight:800">O escríbela (también puedes usar el micrófono del teclado)</label>
+    <div style="display:flex;gap:8px"><input id="dEscrito" class="inp" style="flex:1;font-size:17px" autocomplete="off" autocapitalize="sentences" placeholder="Ej.: lili 25 nequi"><button class="btn" style="width:auto;padding:0 18px;height:56px;font-size:17px">Anotar</button></div>
+  </form>
+  <div style="flex-grow:1"></div>
+  ${dict.items.length ? `<div class="pie">
+    <div id="dCuentaZona" ${todas && cuenta ? '' : 'hidden'} style="margin-bottom:10px">
+      <div id="dCuenta" style="font-size:16px;font-weight:900;text-align:center">Se guarda sola en 3 segundos</div>
+      <div class="barrita" aria-hidden="true"><div id="dBarra"></div></div>
+    </div>
+    ${todas ? '' : '<p class="nota" style="text-align:center;margin:0 0 10px">Completa la venta marcada para poder guardar.</p>'}
+    <div class="dos"><button class="btn claro" id="dNo" style="height:60px">No guardar</button><button class="btn" id="dSi" style="height:60px;font-size:18px" ${todas ? '' : 'disabled'}>${dict.items.length > 1 ? 'Guardar las ' + dict.items.length : 'Guardar ya'}</button></div>
+  </div>` : ''}`;
+  $('#dCerrar').onclick = () => { pararCuenta(); dict = null; history.back(); };
+  $('#dMic').onclick = () => { if (dict.estado !== 'escuchando') { oirDictado(); pintar(); } };
+  const l = $('#dListo'); if (l) l.onclick = () => { if (escuchaActual) try { escuchaActual.stop(); } catch (e) {} };
+  $('#dForm').onsubmit = e => {
+    e.preventDefault();
+    const t = $('#dEscrito').value.trim(); if (!t) return;
+    entenderDictado(t, true);
+  };
+  app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+    pararCuenta(); const z = $('#dCuentaZona'); if (z) z.hidden = true;
+    const i = +b.dataset.i, it = dict.items[i];
+    hojaEditar(it, {
+      titulo: 'Revisa esta venta', guardarTxt: 'Listo',
+      onGuardar: s => { dict.items[i] = { ...it, ...s, nota: '' }; pintar(); },
+      borrarTxt: 'Quitar de la lista', confirmarTxt: `¿Quitar «${esc(it.modelo)}» de la lista?`,
+      onBorrar: () => { dict.items.splice(i, 1); pintar(); },
+    });
+  });
+  const no = $('#dNo'); if (no) no.onclick = () => { pararCuenta(); dict = null; history.back(); };
+  const si = $('#dSi'); if (si) si.onclick = () => { pararCuenta(); guardarDictado(); };
 }
 
 /* ---------- Anotar gasto ---------- */
@@ -281,6 +393,7 @@ function vGasto(app) {
   const d = delDia(hoy());
   app.innerHTML = `<div class="gs-form">
   <div class="barra"><button class="redondo" id="volver" aria-label="Volver">${I.atras}</button><h1>Anotar un gasto</h1></div>
+  <button class="dictar gs" id="gMic"><span class="bola">${I.mic('#fff')}</span><span><b id="gMicT">Toca y díctalo</b><small id="gMicS">Ej.: «carguero diez mil»</small></span></button>
   <div class="campo">
     <label for="concepto">¿En qué gastaste?</label>
     <input id="concepto" class="inp" autocomplete="off" autocapitalize="sentences" placeholder="Ej.: Carguero">
@@ -312,6 +425,24 @@ function vGasto(app) {
   $('#valor').onblur = e => { if (s.valor) e.target.value = fmt(s.valor); };
   $('#valor').onfocus = e => { if (s.valor) e.target.value = String(s.valor); };
   app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => hojaGasto(b.dataset.g));
+  $('#gMic').onclick = () => {
+    const mic = $('#gMic');
+    mic.classList.add('oyendo'); $('#gMicT').textContent = 'Te escucho…'; $('#gMicS').textContent = 'Di en qué y cuánto';
+    escuchar({
+      parcial: t => { $('#gMicS').textContent = `«${t}»`; },
+      final: t => {
+        mic.classList.remove('oyendo');
+        const g = entenderGasto(t);
+        if (g.concepto) { s.concepto = g.concepto; $('#concepto').value = g.concepto; }
+        if (g.valor) { s.valor = g.valor; s.tocado = true; $('#valor').value = fmt(g.valor); }
+        else if (g.concepto) { const p = ultimoGasto(g.concepto); if (p) { s.valor = p; $('#valor').value = fmt(p); } }
+        refrescarChips();
+        $('#gMicT').textContent = 'Toca para dictar otra vez';
+        $('#gMicS').textContent = g.concepto ? `Entendí: ${g.concepto}${s.valor ? ' · ' + fmt(s.valor) : ''}. Revisa y guarda.` : `No entendí «${t}». Escríbelo abajo.`;
+      },
+      error: (c, t) => { mic.classList.remove('oyendo'); $('#gMicT').textContent = 'Toca y díctalo'; $('#gMicS').textContent = mensajeError(c); },
+    });
+  };
   $('#guardar').onclick = () => {
     if (!s.concepto.trim()) { $('#aviso').textContent = 'Escribe en qué gastaste.'; $('#concepto').focus(); return; }
     if (!s.valor) { $('#aviso').textContent = 'Falta cuánto sacaste.'; $('#valor').focus(); return; }
@@ -332,18 +463,16 @@ function abrirHoja(html) {
   document.body.appendChild(velo);
   return velo;
 }
-function hojaVenta(id) {
-  const v = db.ventas.find(x => x.id === id);
-  if (!v) return;
-  const n = db.ventas.filter(x => x.fecha === v.fecha).sort((a, b) => a.ts - b.ts).indexOf(v) + 1;
-  const s = { modelo: v.modelo, cant: v.cant, unit: v.unit, pago: v.ef && v.nq ? 'mx' : v.nq ? 'nq' : 'ef', efMx: v.ef && v.nq ? v.ef : 0 };
+/* Hoja para cambiar una venta: sirve para las guardadas y para las que vienen del dictado */
+function hojaEditar(datos, op) {
+  const s = { modelo: datos.modelo || '', cant: datos.cant || 1, unit: datos.unit || 0, pago: datos.pago || '', efMx: datos.efMx || 0 };
   const h = abrirHoja(`
     <span class="agarre" aria-hidden="true"></span>
-    <div><h2>Venta ${n} · ${esc(v.modelo)}</h2><span class="nota">Anotada a las ${hora(v.ts)}</span></div>
-    <div class="campo"><label for="hM">Modelo</label><input id="hM" class="inp" value="${esc(v.modelo)}"></div>
+    <div><h2>${op.titulo}</h2>${op.sub ? `<span class="nota">${op.sub}</span>` : ''}</div>
+    <div class="campo"><label for="hM">Modelo</label><input id="hM" class="inp" value="${esc(s.modelo)}" autocapitalize="sentences"></div>
     <div class="dos">
-      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:800">Cantidad</span><div class="paso"><button id="hMenos" aria-label="Una menos">−</button><span id="hCant">${v.cant}</span><button id="hMas" aria-label="Una más">+</button></div></div>
-      <div style="display:flex;flex-direction:column;gap:6px"><label for="hP" style="font-size:15px;font-weight:800">Precio c/u</label><input id="hP" class="inp precio num" inputmode="numeric" value="${fmt(v.unit)}"></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:15px;font-weight:800">Cantidad</span><div class="paso"><button id="hMenos" aria-label="Una menos">−</button><span id="hCant">${s.cant}</span><button id="hMas" aria-label="Una más">+</button></div></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><label for="hP" style="font-size:15px;font-weight:800">Precio c/u</label><input id="hP" class="inp precio num" inputmode="numeric" value="${s.unit ? fmt(s.unit) : ''}" placeholder="$0"></div>
     </div>
     <div class="pagos"><button class="pago ef" data-p="ef">Efectivo</button><button class="pago nq" data-p="nq">Nequi</button><button class="pago mx" data-p="mx">Las dos</button></div>
     <div class="mixto" id="hMx" hidden>
@@ -352,8 +481,8 @@ function hojaVenta(id) {
     </div>
     <div class="renglon"><span style="color:var(--suave);font-weight:800">Total</span><b class="num" id="hT" style="font-size:24px"></b></div>
     <p class="aviso" id="hAviso" role="alert"></p>
-    <button class="btn" id="hGuardar" style="height:58px;font-size:18px">Guardar cambios</button>
-    <div id="hBorrarZona"><button class="link-rojo" id="hBorrar" style="width:100%">Borrar esta venta</button></div>`);
+    <button class="btn" id="hGuardar" style="height:58px;font-size:18px">${op.guardarTxt || 'Guardar cambios'}</button>
+    ${op.onBorrar ? `<div id="hBorrarZona"><button class="link-rojo" id="hBorrar" style="width:100%">${op.borrarTxt || 'Borrar esta venta'}</button></div>` : ''}`);
   const tot = () => s.cant * s.unit;
   const ref = () => {
     $('#hCant', h).textContent = s.cant; $('#hT', h).textContent = fmt(tot());
@@ -372,21 +501,38 @@ function hojaVenta(id) {
     const t = tot(), av = $('#hAviso', h);
     if (!s.modelo.trim()) { av.textContent = 'Escribe el modelo.'; return; }
     if (!s.unit) { av.textContent = 'Falta el precio.'; return; }
+    if (!s.pago) { av.textContent = 'Elige si fue en efectivo, Nequi o las dos.'; return; }
     if (s.pago === 'mx' && (s.efMx <= 0 || s.efMx >= t)) { av.textContent = `Lo de efectivo debe ser menos que ${fmt(t)}.`; return; }
-    const ef = s.pago === 'ef' ? t : s.pago === 'mx' ? s.efMx : 0;
-    Object.assign(v, { modelo: s.modelo.trim(), cant: s.cant, unit: s.unit, total: t, ef, nq: t - ef });
-    guardar(); cerrarHoja(); pintar(); toast('Cambios guardados');
+    cerrarHoja();
+    op.onGuardar({ ...s, modelo: s.modelo.trim() });
   };
-  $('#hBorrar', h).onclick = () => {
-    $('#hBorrarZona', h).innerHTML = `<div class="confirmar"><p>¿Borrar «${esc(v.modelo)} · ${fmt(v.total)} · ${v.ef && v.nq ? 'las dos' : v.nq ? 'Nequi' : 'efectivo'}»? Se quita de las cuentas del día.</p>
+  if (op.onBorrar) $('#hBorrar', h).onclick = () => {
+    $('#hBorrarZona', h).innerHTML = `<div class="confirmar"><p>${op.confirmarTxt}</p>
       <div class="dos"><button class="btn claro" id="hNo" style="height:48px">No</button><button class="btn rojo" id="hSi" style="height:48px;font-size:17px">Sí, borrar</button></div></div>`;
-    $('#hNo', h).onclick = () => { cerrarHoja(); };
-    $('#hSi', h).onclick = () => {
-      const copia = { ...v };
-      db.ventas = db.ventas.filter(x => x.id !== v.id); guardar(); cerrarHoja(); pintar();
-      toast('Venta borrada', () => { db.ventas.push(copia); guardar(); pintar(); });
-    };
+    $('#hNo', h).onclick = () => cerrarHoja();
+    $('#hSi', h).onclick = () => { cerrarHoja(); op.onBorrar(); };
   };
+}
+const pagoDe = v => v.ef && v.nq ? 'mx' : v.nq ? 'nq' : 'ef';
+function montos(s) {          // de lo que hay en el formulario a total / efectivo / Nequi
+  const total = s.cant * s.unit;
+  const ef = s.pago === 'ef' ? total : s.pago === 'mx' ? s.efMx : 0;
+  return { total, ef, nq: total - ef };
+}
+function hojaVenta(id) {
+  const v = db.ventas.find(x => x.id === id);
+  if (!v) return;
+  const n = db.ventas.filter(x => x.fecha === v.fecha).sort((a, b) => a.ts - b.ts).indexOf(v) + 1;
+  hojaEditar({ modelo: v.modelo, cant: v.cant, unit: v.unit, pago: pagoDe(v), efMx: v.ef && v.nq ? v.ef : 0 }, {
+    titulo: `Venta ${n} · ${esc(v.modelo)}`, sub: `Anotada a las ${hora(v.ts)}`,
+    onGuardar: s => { Object.assign(v, { modelo: nombreConocido(s.modelo, db.ventas.filter(x => x !== v), 'modelo'), cant: s.cant, unit: s.unit }, montos(s)); guardar(); pintar(); toast('Cambios guardados'); },
+    confirmarTxt: `¿Borrar «${esc(v.modelo)} · ${fmt(v.total)} · ${v.ef && v.nq ? 'las dos' : v.nq ? 'Nequi' : 'efectivo'}»? Se quita de las cuentas del día.`,
+    onBorrar: () => {
+      const copia = { ...v };
+      db.ventas = db.ventas.filter(x => x.id !== v.id); guardar(); pintar();
+      toast('Venta borrada', () => { db.ventas.push(copia); guardar(); pintar(); });
+    },
+  });
 }
 function hojaGasto(id) {
   const g = db.gastos.find(x => x.id === id);
