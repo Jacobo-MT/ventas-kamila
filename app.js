@@ -120,7 +120,7 @@ function ir(v, extra = {}, reemplazar = false) {
   window.scrollTo(0, 0);
 }
 window.addEventListener('popstate', e => {
-  vista = e.state || { v: 'hoy' }; cerrarHoja(); quitarAvisos(); pararCuenta(); pintar();
+  vista = e.state || { v: 'hoy' }; cerrarHoja(); quitarAvisos(); pararCuenta(); soltarMicrofono(); pintar();
   if (pendiente) { const f = pendiente; pendiente = null; f(); }
 });
 document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => ir(b.dataset.ir, b.dataset.ir === 'cierre' ? { f: hoy() } : {})));

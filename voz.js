@@ -56,12 +56,14 @@ const RELLENO = new Set(('se me le lo la los las el un una unos unas de del a al
   'vendi vendio vendimos vendieron venta ventas anota anotar anote apunta pon ponme registra ' +
   'pago pagaron pagado pagada pagando todo toda todos todas precio pesos peso valor cada c/u ' +
   'cliente clienta amiga amigo dejo deje quedo esta este eso esa es son').split(' '));
-const P_EF = /\b(efectivo|efectiv|cash|contado|billete|billetes|plata en mano)\b/;
-const P_NQ = /\b(nequi|neki|nequis|nekí|nequí|transferencia|transferido|transfirio|daviplata)\b/;
+// lo que el iPhone suele escribir cuando uno dice "Nequi" o "efectivo"
+const P_EF = /\b(efectiv\w*|afectiv\w*|defectiv\w*|cash|kesh|contado|billetes?|plata en mano)\b/;
+const P_NQ = /\b(nequi\w*|neki\w*|neky|nekie|necky|neck[iy]|nike|nikes|naik[ei]?|naiki|niky|niki|nicky|nikki|neiki|neiky|nayki|ne qui|en equi|transferencia|transferid[oa]|transfirio|transfer|daviplata)\b/;
+const unirNequi = t => t.replace(/\b(ne|en|n)\s+(qui|ki|que|key|kie|quie)\b/g, 'nequi');
 
 /* ---------- Ventas ---------- */
 function entenderVentas(frase) {
-  const t = aDigitos(frase);
+  const t = unirNequi(aDigitos(frase));
   // separar en partes: comas, " y ", "otra/otro", "tambien", "luego"
   let partes = t.split(/,|;|\by\b|\btambien\b|\bluego\b|\bademas\b|\bmas\b(?=\s+\d)/).map(s => s.trim()).filter(Boolean);
   partes = partes.flatMap(p => p.split(/\b(?=otr[ao]s?\b)/)).map(s => s.replace(/^otr[ao]s?\b/, '1').trim()).filter(Boolean);
@@ -146,25 +148,48 @@ function entenderGasto(frase) {
 const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 const hayVoz = () => !!Reconocedor;
 let escuchaActual = null;
+// El reconocedor del iPhone a veces se traba: no avisa que terminó o deja de oír.
+// Por eso cada vez se crea uno nuevo, hay vigilantes de tiempo y se suelta al salir de la app.
 function escuchar({ parcial, final, error }) {
   if (!Reconocedor) { error('sin-voz'); return () => {}; }
-  if (escuchaActual) try { escuchaActual.abort(); } catch (e) {}
+  soltarMicrofono();
   const r = new Reconocedor();
   r.lang = 'es-CO'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  let texto = '', terminado = false;
+  let texto = '', terminado = false, tSilencio = null, tCierre = null;
+  const tArranque = setTimeout(() => { if (!texto) acabar('colgado'); }, 9000);   // nada en 9 s: trabado
+  function acabar(cod) {
+    if (terminado) return;
+    terminado = true;
+    clearTimeout(tArranque); clearTimeout(tSilencio); clearTimeout(tCierre);
+    if (escuchaActual && escuchaActual.r === r) escuchaActual = null;
+    try { r.abort(); } catch (e) {}
+    if (texto) final(texto); else error(cod || 'no-speech', '');
+  }
   r.onresult = e => {
     let t = '';
     for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
     texto = t.trim(); parcial(texto);
+    // 1,6 s callada después de hablar = ya terminó (el iPhone tarda en avisar)
+    clearTimeout(tSilencio);
+    tSilencio = setTimeout(() => { try { r.stop(); } catch (e) {} tCierre = setTimeout(() => acabar(), 1200); }, 1600);
   };
-  r.onerror = e => { if (terminado) return; terminado = true; escuchaActual = null; error(e.error || 'error', texto); };
-  r.onend = () => { if (terminado) return; terminado = true; escuchaActual = null; texto ? final(texto) : error('no-speech', ''); };
-  try { r.start(); } catch (e) { terminado = true; error('no-arranca'); }
-  escuchaActual = r;
-  return () => { try { r.stop(); } catch (e) {} };
+  r.onerror = e => acabar(e.error === 'aborted' ? 'colgado' : e.error || 'error');
+  r.onend = () => acabar();
+  try { r.start(); } catch (e) { acabar('no-arranca'); }
+  escuchaActual = { r, acabar, stop: () => { try { r.stop(); } catch (e) {} tCierre = setTimeout(() => acabar(), 1200); } };
+  return escuchaActual.stop;
 }
+function soltarMicrofono() {
+  if (!escuchaActual) return;
+  const a = escuchaActual; escuchaActual = null;
+  try { a.r.onresult = a.r.onerror = a.r.onend = null; a.r.abort(); } catch (e) {}
+}
+// si se sale de la app (o se bloquea el celular) con el micrófono abierto, se suelta
+document.addEventListener('visibilitychange', () => { if (document.hidden && escuchaActual) escuchaActual.acabar('colgado'); });
+window.addEventListener('pagehide', soltarMicrofono);
 function mensajeError(cod) {
   if (cod === 'not-allowed' || cod === 'service-not-allowed') return 'El iPhone no dejó usar el micrófono. Puedes escribirla abajo, o tocar el micrófono del teclado y dictar.';
+  if (cod === 'colgado' || cod === 'audio-capture') return 'El micrófono se trabó. Tócalo otra vez; si sigue igual, usa el micrófono del teclado en la casilla de abajo.';
   if (cod === 'no-speech') return 'No te escuché. Toca el micrófono y vuelve a intentarlo.';
   if (cod === 'network') return 'Sin internet para entender la voz. Toca el micrófono del teclado y dicta, o escríbela abajo.';
   if (cod === 'sin-voz' || cod === 'no-arranca') return 'En este celular toca el micrófono del teclado y dicta en la casilla de abajo.';
