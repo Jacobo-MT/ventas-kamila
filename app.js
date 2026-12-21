@@ -910,11 +910,11 @@ function vHistorial(app) {
 }
 async function bajarExcel(ventas, gastos) {
   const q = s => `"${String(s).replace(/"/g, '""')}"`;
-  const filas = [['Fecha', 'Hora', 'Tipo', 'Detalle', 'Cantidad', 'Precio c/u', 'Total', 'Efectivo', 'Nequi'].join(';')];
+  const filas = [['Fecha', 'Tipo', 'Producto', 'Cantidad', 'Precio c/u', 'Total', 'Pago', 'Efectivo', 'Nequi'].join(';')];   // sin la hora
   const todo = [...ventas.map(v => ({ ...v, tipo: 'Venta' })), ...gastos.map(g => ({ ...g, tipo: 'Gasto' }))].sort((a, b) => a.ts - b.ts);
   for (const x of todo) {
-    if (x.tipo === 'Venta') filas.push([x.fecha, hora(x.ts), 'Venta', q(x.modelo), x.cant, x.unit, x.total, x.ef, x.nq].join(';'));
-    else filas.push([x.fecha, hora(x.ts), 'Gasto', q(x.concepto), '', '', -x.valor, -x.valor, ''].join(';'));
+    if (x.tipo === 'Venta') filas.push([x.fecha, 'Venta', q(x.modelo), x.cant, x.unit, x.total, x.ef && x.nq ? 'Efectivo y Nequi' : x.nq ? 'Nequi' : 'Efectivo', x.ef, x.nq].join(';'));
+    else filas.push([x.fecha, 'Gasto', q(x.concepto), '', '', -x.valor, 'Sale de la caja', -x.valor, ''].join(';'));
   }
   const nombre = `ventas-kamila-${rango.desde}-a-${rango.hasta}.csv`;
   const blob = new Blob(['\ufeff' + filas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
