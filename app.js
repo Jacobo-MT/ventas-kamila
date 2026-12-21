@@ -785,7 +785,7 @@ function hojaReabrir(f) {
   const esHoy = f === hoy(), nombre = `${esHoy ? 'de hoy, ' : 'del '}${fechaLarga(f).toLowerCase()}`;
   const h = abrirHoja(`
     <span class="agarre" aria-hidden="true"></span>
-    <div><h2>¿Reabrir la caja ${nombre}?</h2><span class="nota">Se quita el cierre y deja de salir si sobra o falta plata. Las ventas y los gastos no se tocan. Al final del día vuelves a cerrar.</span></div>
+    <div><h2>¿Reabrir la caja ${nombre}?</h2><span class="nota">Se quita el cierre y deja de salir si sobra o falta plata. Todas las ventas y los gastos de ${esHoy ? 'hoy' : 'ese día'} siguen ahí y cuentan completos cuando vuelvas a cerrar: las de antes y las de después.</span></div>
     <div class="dos"><button class="btn claro" id="rNo">Cancelar</button><button class="btn" id="rSi" style="height:52px;font-size:17px">Sí, reabrir</button></div>`);
   $('#rNo', h).onclick = () => cerrarHoja();
   $('#rSi', h).onclick = () => {
