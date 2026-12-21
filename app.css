@@ -195,3 +195,16 @@ nav.abajo svg{stroke:currentColor}
 .rosa-pantalla canvas{width:100%;height:100%;display:block}
 .rosa-volver{position:absolute;top:calc(14px + env(safe-area-inset-top));left:14px;background:rgba(255,255,255,.75)}
 .rosa-otra{position:absolute;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));border:0;border-radius:20px;padding:10px 16px;background:rgba(255,255,255,.8);color:#C2416B;font:800 15px Nunito,system-ui,sans-serif}
+
+/* Historial: un día por tarjeta, con detalle y eliminar */
+.dias{display:flex;flex-direction:column;gap:12px;margin:0 16px}
+.dia-tarjeta{background:var(--tarjeta);border:1px solid var(--borde);border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.dia-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.dia-cab b{display:block;font-size:17px}
+.dia-cab small{display:block;font-size:14px;font-weight:700;margin-top:2px}
+.dia-cab .num{font-size:20px;font-weight:900}
+.dia-datos{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:14px;font-weight:700;color:var(--suave)}
+.dia-datos .ok-ef{color:#2E7458}.dia-datos .ok-nq{color:#6B3FA0}.dia-datos .ok-gs{color:#A65A1E}
+.dia-botones{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dia-botones .btn{height:46px;font-size:16px}
+.btn.claro.borrar-dia{color:var(--rojo);border-color:var(--rojo-borde)}

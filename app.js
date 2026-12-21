@@ -762,12 +762,51 @@ function vDia(app) {
   <div class="acciones">
     <button class="btn claro" id="irCierre">${db.cierres[f] ? 'Ver el cierre de caja' : 'Hacer el cierre de caja'}</button>
     <button class="btn" id="compartir" style="height:58px;font-size:18px">Compartir este informe</button>
+    <button class="btn claro borrar-dia" id="borrarDia">Eliminar este día</button>
   </div>`;
   $('#volver').onclick = () => history.back();
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
   app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => hojaGasto(b.dataset.g));
   $('#irCierre').onclick = () => ir('cierre', { f });
   $('#compartir').onclick = () => compartirTexto(textoInforme(f));
+  $('#borrarDia').onclick = () => hojaEliminarDia(f, true);
+}
+
+/* ---------- Eliminar un día completo (con dos confirmaciones y Deshacer) ---------- */
+function hojaEliminarDia(f, volver) {
+  const d = delDia(f), cierre = db.cierres[f];
+  const partes = [];
+  if (d.ventas.length) partes.push(`${d.ventas.length} ${d.ventas.length === 1 ? 'venta' : 'ventas'} (${fmt(d.total)})`);
+  if (d.gastos.length) partes.push(`${d.gastos.length} ${d.gastos.length === 1 ? 'gasto' : 'gastos'} (${fmt(d.gs)})`);
+  if (cierre) partes.push('el cierre de caja');
+  const lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1] : partes[0] || 'nada';
+  const h = abrirHoja(`
+    <span class="agarre" aria-hidden="true"></span>
+    <div><h2>¿Eliminar el ${fechaLarga(f).toLowerCase()}?</h2><span class="nota">Se borra todo lo de ese día: ${lista}.</span></div>
+    <div id="eZona"><div class="dos"><button class="btn claro" id="eNo">Cancelar</button><button class="btn rojo" id="eSi" style="height:52px;font-size:17px">Sí, eliminar</button></div></div>`);
+  $('#eNo', h).onclick = () => cerrarHoja();
+  $('#eSi', h).onclick = () => {
+    // segunda confirmación: los botones cambian de lugar para que un doble toque no borre
+    $('#eZona', h).innerHTML = `<div class="confirmar"><p>¿Estás segura? Vas a borrar ${lista} del ${fechaLarga(f).toLowerCase()}.</p>
+      <div class="dos"><button class="btn rojo" id="eConfirmo" style="height:52px;font-size:16px" disabled>Confirmo, eliminar</button><button class="btn claro" id="eNo2" style="height:52px">No, déjalo</button></div></div>`;
+    const c = $('#eConfirmo', h);
+    setTimeout(() => { c.disabled = false; }, 900);
+    $('#eNo2', h).onclick = () => cerrarHoja();
+    c.onclick = () => {
+      const quitadas = { ventas: d.ventas, gastos: d.gastos, cierre };
+      db.ventas = db.ventas.filter(v => v.fecha !== f);
+      db.gastos = db.gastos.filter(g => g.fecha !== f);
+      delete db.cierres[f];
+      guardar(); cerrarHoja();
+      const aviso = () => toast(`Día eliminado: ${fechaCorta(f)}`, () => {
+        db.ventas.push(...quitadas.ventas); db.gastos.push(...quitadas.gastos);
+        if (quitadas.cierre) db.cierres[f] = quitadas.cierre;
+        db.ventas.sort((a, b) => a.ts - b.ts); db.gastos.sort((a, b) => a.ts - b.ts);
+        guardar(); pintar();
+      });
+      if (volver) volverCon(aviso); else { pintar(); aviso(); }
+    };
+  };
 }
 function textoInforme(f) {
   const d = delDia(f), e = textoEstado(estadoCierre(f));
@@ -823,7 +862,15 @@ function vHistorial(app) {
     ${gs ? `<div class="renglon" style="font-size:16px"><span>Gastos de la caja</span><b class="num" style="color:var(--gs)">${fmt(-gs)}</b></div>` : ''}
   </section>
   <div class="titulo2"><h2>Día por día</h2></div>
-  <div class="lista">${dias.length ? dias.map(f => { const d = delDia(f), e = textoEstado(estadoCierre(f)); return `<button class="fila dia" data-f="${f}"><span class="m"><span>${fechaLarga(f)}</span><small class="${e.cl}">${e.t}</small></span><span class="v num" style="font-size:17px">${fmt(d.total)}</span></button>`; }).join('') : '<div class="vacio">No hay ventas en estas fechas.</div>'}</div>
+  <div class="dias">${dias.length ? dias.map(f => { const d = delDia(f), e = textoEstado(estadoCierre(f)); return `<article class="dia-tarjeta">
+      <div class="dia-cab"><div><b>${fechaLarga(f)}</b><small class="${e.cl}">${e.t}</small></div><span class="num">${fmt(d.total)}</span></div>
+      <div class="dia-datos">
+        <span>${d.prendas} ${d.prendas === 1 ? 'prenda' : 'prendas'} · ${d.ventas.length} ${d.ventas.length === 1 ? 'venta' : 'ventas'}</span>
+        <span class="ok-ef">Efectivo ${fmt(d.ef)}</span><span class="ok-nq">Nequi ${fmt(d.nq)}</span>
+        ${d.gs ? `<span class="ok-gs">Gastos ${fmt(d.gs)}</span>` : ''}
+      </div>
+      <div class="dia-botones"><button class="btn claro" data-f="${f}">Ver detalle</button><button class="btn claro borrar-dia" data-borrar="${f}">Eliminar día</button></div>
+    </article>`; }).join('') : '<div class="vacio">No hay ventas en estas fechas.</div>'}</div>
   ${ventas.length || gastos.length ? '<div class="pie"><button class="btn claro" id="excel">Bajar Excel de estas fechas</button></div>' : ''}
   ${claveTienda() ? `<p class="nota pad nube-estado" style="text-align:center">${textoNube()}</p>` : ''}`;
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rango = rangoDe(b.dataset.r); pintar(); });
@@ -835,6 +882,7 @@ function vHistorial(app) {
   };
   $('#desde').onchange = cambio; $('#hasta').onchange = cambio;
   app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => ir('dia', { f: b.dataset.f }));
+  app.querySelectorAll('[data-borrar]').forEach(b => b.onclick = () => hojaEliminarDia(b.dataset.borrar, false));
   const ex = $('#excel'); if (ex) ex.onclick = () => bajarExcel(ventas, gastos);
 }
 async function bajarExcel(ventas, gastos) {
