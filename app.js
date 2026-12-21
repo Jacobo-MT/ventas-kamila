@@ -52,11 +52,15 @@ function delDia(f) {
 function estadoCierre(f) {
   const c = db.cierres[f];
   if (!c) return null;
-  const dif = c.contado - delDia(f).debe;
-  return { ...c, dif };
+  const d = delDia(f);
+  // si después de cerrar se anotaron ventas o gastos, ese cierre ya no sirve para comparar
+  const ultimo = Math.max(0, ...d.ventas.map(v => v.ts), ...d.gastos.map(g => g.ts));
+  if (ultimo > c.ts) return { ...c, viejo: true };
+  return { ...c, dif: c.contado - d.debe };
 }
 function textoEstado(e) {
   if (!e) return { t: 'Sin cerrar', cl: 'pend-t' };
+  if (e.viejo) return { t: 'Hay ventas nuevas, vuelve a cerrar', cl: 'pend-t' };
   if (e.dif === 0) return { t: 'Cuadró', cl: 'ok-t' };
   return e.dif < 0 ? { t: `Faltaron ${fmt(-e.dif)}`, cl: 'mal-t' } : { t: `Sobraron ${fmt(e.dif)}`, cl: 'mal-t' };
 }
@@ -179,6 +183,7 @@ function vHoy(app) {
     <div class="dos"><div class="caja c-ef"><b>Efectivo</b><span class="num">${fmt(d.ef)}</span></div><div class="caja c-nq"><b>Nequi</b><span class="num">${fmt(d.nq)}</span></div></div>
     ${d.gs ? `<div class="renglon" style="font-size:16px"><span>Gastos de hoy</span><b style="color:var(--gs)">${fmt(-d.gs)}</b></div>` : ''}
     <div class="nota">La base de $50.000 no se suma: siempre queda en la caja.</div>
+    ${db.cierres[f] ? `<button class="btn claro" id="reabrir" style="height:48px;font-size:16px">Reabrir caja de hoy · ${fechaLarga(f)}</button>` : ''}
   </section>
   <div class="acciones">
     <button class="btn" id="aVenta">${I.mas}Anotar venta</button>
@@ -197,6 +202,7 @@ function vHoy(app) {
   $('#aFoto').onclick = () => tomarFoto();
   $('#bAjustes').onclick = () => ir('ajustes');
   $('#bRosa').onclick = () => ir('rosa');
+  const ra = $('#reabrir'); if (ra) ra.onclick = () => hojaReabrir(f);
   const vt = $('#verTodas'); if (vt) vt.onclick = () => ir('dia', { f });
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
 }
@@ -719,7 +725,8 @@ function vCierre(app) {
   </section>
   <p class="aviso pad" id="aviso" role="alert"></p>
   <div class="pie"><button class="btn" id="cerrar">${c ? 'Guardar de nuevo' : 'Cerrar el día'}</button></div>
-  ${c ? `<p class="nota pad" style="text-align:center">Ya cerraste este día a las ${hora(c.ts)}. Si cambias algo, vuelve a guardar.</p>` : ''}`;
+  ${c ? `<p class="nota pad" style="text-align:center">Ya cerraste este día a las ${hora(c.ts)}. Si cambias algo, vuelve a guardar.</p>
+  <div class="pad" style="padding-top:0"><button class="btn claro" id="reabrirC">Reabrir caja · ${fechaLarga(f)}</button></div>` : ''}`;
   function resultado() {
     const r = $('#resultado');
     if (!contado) { r.innerHTML = ''; return; }
@@ -730,6 +737,7 @@ function vCierre(app) {
   resultado();
   const vol = $('#volver'); if (vol) vol.onclick = () => history.back();
   const og = $('#otroGasto'); if (og) og.onclick = () => ir('gasto');
+  const rc = $('#reabrirC'); if (rc) rc.onclick = () => hojaReabrir(f);
   $('#contado').oninput = e => { contado = pesos(e.target.value); resultado(); };
   $('#contado').onblur = e => { if (contado) e.target.value = fmt(contado); };
   $('#contado').onfocus = e => { if (contado) e.target.value = String(contado); };
@@ -770,6 +778,21 @@ function vDia(app) {
   $('#irCierre').onclick = () => ir('cierre', { f });
   $('#compartir').onclick = () => compartirTexto(textoInforme(f));
   $('#borrarDia').onclick = () => hojaEliminarDia(f, true);
+}
+
+/* ---------- Reabrir la caja: quita el cierre, las ventas no se tocan ---------- */
+function hojaReabrir(f) {
+  const esHoy = f === hoy(), nombre = `${esHoy ? 'de hoy, ' : 'del '}${fechaLarga(f).toLowerCase()}`;
+  const h = abrirHoja(`
+    <span class="agarre" aria-hidden="true"></span>
+    <div><h2>¿Reabrir la caja ${nombre}?</h2><span class="nota">Se quita el cierre y deja de salir si sobra o falta plata. Las ventas y los gastos no se tocan. Al final del día vuelves a cerrar.</span></div>
+    <div class="dos"><button class="btn claro" id="rNo">Cancelar</button><button class="btn" id="rSi" style="height:52px;font-size:17px">Sí, reabrir</button></div>`);
+  $('#rNo', h).onclick = () => cerrarHoja();
+  $('#rSi', h).onclick = () => {
+    const antes = db.cierres[f];
+    delete db.cierres[f]; guardar(); cerrarHoja(); pintar();
+    toast(`Caja reabierta: ${fechaLarga(f)}`, () => { db.cierres[f] = antes; guardar(); pintar(); });
+  };
 }
 
 /* ---------- Eliminar un día completo (con dos confirmaciones y Deshacer) ---------- */
