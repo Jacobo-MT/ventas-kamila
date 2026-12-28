@@ -49,6 +49,17 @@ function delDia(f) {
   const prendas = ventas.reduce((s, v) => s + v.cant, 0);
   return { ventas, gastos, ef, nq, gs, prendas, total: ef + nq, debe: BASE + ef - gs };
 }
+/* La plata en efectivo, separada: lo que se consigna (efectivo vendido − gastos) y la base, que siempre se queda */
+function cuentaEfectivo(d) {
+  const queda = d.ef - d.gs;                     // si los gastos pasan lo vendido, la diferencia salió de la base
+  const consignar = Math.max(0, queda), base = BASE + Math.min(0, queda);
+  const explica = queda < 0 ? `Los gastos (${fmt(d.gs)}) fueron más que lo vendido en efectivo (${fmt(d.ef)}). No hay nada para consignar.`
+    : d.gs ? `${fmt(d.ef)} vendidos − ${fmt(d.gs)} de gastos.`
+    : d.ef ? 'Todo lo que vendiste en efectivo. No hay gastos.' : 'No hay ventas en efectivo.';
+  const explicaBase = base < 0 ? 'Los gastos son más que la plata que había. Revisa si alguno quedó mal anotado.'
+    : base < BASE ? `Deberían ser ${fmt(BASE)}, pero ${fmt(BASE - base)} se fueron en gastos.` : 'Siempre se queda en la caja. No la consignes.';
+  return { consignar, base, explica, explicaBase };
+}
 function estadoCierre(f) {
   const c = db.cierres[f];
   if (!c) return null;
@@ -132,13 +143,16 @@ window.addEventListener('popstate', e => {
 document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => ir(b.dataset.ir, b.dataset.ir === 'cierre' ? { f: hoy() } : {})));
 
 function pintar() {
+  facCallar();
+  if (vista.v !== 'facturera') facPantalla(false);
   const app = $('#app');
   const conNav = ['hoy', 'historial', 'cierre'].includes(vista.v) && db.bienvenida;
   $('#nav').hidden = !conNav;
   document.body.classList.toggle('sin-nav', !conNav);
+  document.body.classList.toggle('con-fac', vista.v === 'facturera');
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('si', b.dataset.ir === vista.v));
   if (!db.bienvenida) return vBienvenida(app);
-  ({ hoy: vHoy, dictado: vDictado, foto: vFoto, ajustes: vAjustes, rosa: vRosa, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial }[vista.v] || vHoy)(app);
+  ({ hoy: vHoy, dictado: vDictado, foto: vFoto, ajustes: vAjustes, rosa: vRosa, venta: vVenta, gasto: vGasto, cierre: vCierre, dia: vDia, historial: vHistorial, facturera: vFacturera }[vista.v] || vHoy)(app);
 }
 
 /* ---------- Aviso flotante con Deshacer ---------- */
@@ -171,7 +185,7 @@ function vBienvenida(app) {
 
 /* ---------- Hoy ---------- */
 function vHoy(app) {
-  const f = hoy(), d = delDia(f), e = textoEstado(estadoCierre(f));
+  const f = hoy(), d = delDia(f), e = textoEstado(estadoCierre(f)), q = cuentaEfectivo(d);
   const ultimas = d.ventas.slice(-5).reverse();
   app.innerHTML = `
   <div class="top"><div><div class="fecha">${fechaLarga(f)}</div><h1>Hola, Kamila</h1></div><div class="botones-top"><button class="flor" id="bRosa" aria-label="Un detalle para ti">${I.rosa}</button><button class="flor" id="bAjustes" aria-label="Ajustes">${I.tuerca}</button></div></div>
@@ -180,9 +194,10 @@ function vHoy(app) {
   <section class="tarjeta" style="display:flex;flex-direction:column;gap:14px">
     <div><div class="etq">Vendido hoy</div><div class="grande num">${fmt(d.total)}</div>
       <div class="etq" style="font-weight:600">${d.prendas} ${d.prendas === 1 ? 'prenda' : 'prendas'} · ${d.ventas.length} ${d.ventas.length === 1 ? 'venta' : 'ventas'}${db.cierres[f] ? ` · <span class="${e.cl}" style="font-weight:800">Caja cerrada: ${e.t.toLowerCase()}</span>` : ''}</div></div>
-    <div class="dos"><div class="caja c-ef"><b>Efectivo</b><span class="num">${fmt(d.ef)}</span></div><div class="caja c-nq"><b>Nequi</b><span class="num">${fmt(d.nq)}</span></div></div>
-    ${d.gs ? `<div class="renglon" style="font-size:16px"><span>Gastos de hoy</span><b style="color:var(--gs)">${fmt(-d.gs)}</b></div>` : ''}
-    <div class="nota">La base de $50.000 no se suma: siempre queda en la caja.</div>
+    <div class="dos"><div class="caja c-ef"><b>Efectivo vendido</b><span class="num">${fmt(d.ef)}</span></div><div class="caja c-nq"><b>Nequi vendido</b><span class="num">${fmt(d.nq)}</span></div></div>
+    ${d.gs ? `<div class="renglon" style="font-size:16px"><span>Gastos, pagados en efectivo</span><b style="color:var(--gs)">${fmt(-d.gs)}</b></div>` : ''}
+    <div class="tener"><b>Debes tener en efectivo</b><span class="num">${fmt(q.consignar)}</span><p>${q.explica}</p>${q.consignar ? '<p><strong>Esto es lo que consignas.</strong></p>' : ''}</div>
+    <div class="renglon base"><div><b>Base, aparte</b><p>${q.base < BASE ? q.explicaBase : 'Se queda en la caja, no la consignes.'}</p></div><b class="num">${fmt(q.base)}</b></div>
     ${db.cierres[f] ? `<button class="btn claro" id="reabrir" style="height:48px;font-size:16px">Reabrir caja de hoy · ${fechaLarga(f)}</button>` : ''}
   </section>
   <div class="acciones">
@@ -192,6 +207,7 @@ function vHoy(app) {
       <button class="cuadro" id="aFoto">${I.cam}Foto hoja</button>
       <button class="cuadro" id="aGasto">${I.gasto}Gasto</button>
     </div>
+    ${facEntrada(f)}
   </div>
   <div class="titulo2"><h2>Últimas ventas</h2>${d.ventas.length ? '<button id="verTodas">Ver todas</button>' : ''}</div>
   <div class="lista">${ultimas.length ? ultimas.map(v => `<button class="fila" data-v="${v.id}"><span class="m">${nombreVenta(v)}</span>${tagPago(v)}<span class="v num">${fmt(v.total)}</span></button>`).join('') : '<div class="vacio">Aún no hay ventas hoy.<br>Toca «Anotar venta» para la primera.</div>'}</div>
@@ -202,6 +218,7 @@ function vHoy(app) {
   $('#aFoto').onclick = () => tomarFoto();
   $('#bAjustes').onclick = () => ir('ajustes');
   $('#bRosa').onclick = () => ir('rosa');
+  const fa = $('#aFac'); if (fa) fa.onclick = () => facEntrar(f);
   const ra = $('#reabrir'); if (ra) ra.onclick = () => hojaReabrir(f);
   const vt = $('#verTodas'); if (vt) vt.onclick = () => ir('dia', { f });
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
@@ -697,7 +714,7 @@ function hojaGasto(id) {
 
 /* ---------- Cierre de caja ---------- */
 function vCierre(app) {
-  const f = vista.f || hoy(), d = delDia(f), c = db.cierres[f];
+  const f = vista.f || hoy(), d = delDia(f), c = db.cierres[f], q = cuentaEfectivo(d);
   const esHoy = f === hoy();
   let contado = c ? c.contado : 0;
   app.innerHTML = `
@@ -714,11 +731,13 @@ function vCierre(app) {
   </section>
   <section class="tarjeta debe" style="display:flex;flex-direction:column;gap:12px">
     <span class="paso-t">3 · Lo que debes tener</span>
-    <div class="renglon" style="align-items:center"><div><div style="font-weight:800">En la caja</div><div class="nota" style="font-size:13px">base 50.000 + efectivo − gastos</div></div><b class="num" style="font-size:28px;color:var(--ef-osc)">${fmt(d.debe)}</b></div>
-    <div class="renglon" style="align-items:center"><span style="font-weight:800">En Nequi</span><b class="num" style="font-size:28px;color:var(--nq-osc)">${fmt(d.nq)}</b></div>
+    <div class="tengo t-ef"><div><b>Efectivo</b><p>${q.explica}${q.consignar ? ' <strong>Esto es lo que consignas.</strong>' : ''}</p></div><span class="num">${fmt(q.consignar)}</span></div>
+    <div class="tengo t-nq"><div><b>Nequi</b><p>Está en Nequi, no en la caja.</p></div><span class="num">${fmt(d.nq)}</span></div>
+    <div class="tengo t-ba"><div><b>Base de la caja</b><p>${q.explicaBase}</p></div><span class="num">${fmt(q.base)}</span></div>
   </section>
   <section class="tarjeta" style="display:flex;flex-direction:column;gap:10px">
-    <label class="paso-t" for="contado">4 · ¿Cuánto contaste en la caja?</label>
+    <label class="paso-t" for="contado">4 · Cuenta todos los billetes de la caja</label>
+    <p class="nota" style="margin:0;font-size:16px">El efectivo y la base juntos deben dar <b class="num">${fmt(d.debe)}</b>.</p>
     <input id="contado" class="inp precio num" inputmode="numeric" placeholder="Escribe lo que contaste" value="${c ? fmt(c.contado) : ''}" style="border:2px solid var(--rosa);padding:0 15px;height:58px;font-size:24px">
     <div id="resultado"></div>
     <label class="check"><input type="checkbox" id="nqOk" ${c && c.nequiOk ? 'checked' : ''}> Revisé Nequi y me llegaron ${fmt(d.nq)}</label>
@@ -731,7 +750,7 @@ function vCierre(app) {
     const r = $('#resultado');
     if (!contado) { r.innerHTML = ''; return; }
     const dif = contado - d.debe;
-    if (dif === 0) r.innerHTML = `<div class="resultado ok">${I.ok}<div><strong>¡Cuadra perfecto!</strong>Separa ${fmt(BASE)} de base para mañana. Lo del día en efectivo son ${fmt(d.debe - BASE)}.</div></div>`;
+    if (dif === 0) r.innerHTML = `<div class="resultado ok">${I.ok}<div><strong>¡Cuadra perfecto!</strong>Deja ${fmt(q.base)} en la caja${q.consignar ? ` y consigna <b class="num">${fmt(q.consignar)}</b>` : '. No hay nada para consignar'}.</div></div>`;
     else r.innerHTML = `<div class="resultado mal">${I.ojo}<div><strong>${dif < 0 ? `Faltan ${fmt(-dif)}` : `Sobran ${fmt(dif)}`}</strong>${dif < 0 ? 'Revisa si falta anotar un gasto o si una venta quedó como efectivo y era Nequi.' : 'Revisa si falta anotar una venta o si una venta quedó como Nequi y era efectivo.'}</div></div>`;
   }
   resultado();
@@ -753,13 +772,14 @@ function vCierre(app) {
 
 /* ---------- Informe del día ---------- */
 function vDia(app) {
-  const f = vista.f || hoy(), d = delDia(f), e = textoEstado(estadoCierre(f));
+  const f = vista.f || hoy(), d = delDia(f), e = textoEstado(estadoCierre(f)), q = cuentaEfectivo(d);
   const top = aprendidos(d.ventas, 'modelo', 'unit', 1)[0];
   app.innerHTML = `
   <div class="barra"><button class="redondo" id="volver" aria-label="Volver">${I.atras}</button><div><h1>${fechaLarga(f)}</h1><div class="sub ${e.cl}">${db.cierres[f] ? `Caja cerrada · ${e.t.toLowerCase()}` : 'Caja sin cerrar'}</div></div></div>
   <section class="tarjeta" style="display:flex;flex-direction:column;gap:12px">
     <div class="renglon"><span class="etq" style="font-size:16px">Vendido</span><b class="num" style="font-size:32px">${fmt(d.total)}</b></div>
     <div class="tres"><div class="caja c-ef"><b>Efectivo</b><span class="num">${fmt(d.ef)}</span></div><div class="caja c-nq"><b>Nequi</b><span class="num">${fmt(d.nq)}</span></div><div class="caja c-gs"><b>Gastos</b><span class="num">${fmt(d.gs)}</span></div></div>
+    <div class="tener"><b>Efectivo para consignar</b><span class="num">${fmt(q.consignar)}</span><p>${q.explica}</p></div>
     <span class="nota">${d.prendas} ${d.prendas === 1 ? 'prenda' : 'prendas'} en ${d.ventas.length} ${d.ventas.length === 1 ? 'venta' : 'ventas'}${top ? ` · la que más salió: ${esc(top.nombre)} (${top.n})` : ''}</span>
   </section>
   <div class="titulo2" style="margin-bottom:2px"><h2>Lo que se vendió</h2></div>
@@ -768,6 +788,7 @@ function vDia(app) {
   <div class="titulo2"><h2>Gastos</h2></div>
   <div class="lista">${d.gastos.length ? d.gastos.map(g => `<button class="fila gasto" data-g="${g.id}"><span class="m">${esc(g.concepto)}</span><span class="v num">${fmt(-g.valor)}</span></button>`).join('') : '<div class="vacio">Sin gastos.</div>'}</div>
   <div class="acciones">
+    ${facEntrada(f)}
     <button class="btn claro" id="irCierre">${db.cierres[f] ? 'Ver el cierre de caja' : 'Hacer el cierre de caja'}</button>
     <button class="btn" id="compartir" style="height:58px;font-size:18px">Compartir este informe</button>
     <button class="btn claro borrar-dia" id="borrarDia">Eliminar este día</button>
@@ -775,6 +796,7 @@ function vDia(app) {
   $('#volver').onclick = () => history.back();
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => hojaVenta(b.dataset.v));
   app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => hojaGasto(b.dataset.g));
+  const fa = $('#aFac'); if (fa) fa.onclick = () => facEntrar(f);
   $('#irCierre').onclick = () => ir('cierre', { f });
   $('#compartir').onclick = () => compartirTexto(textoInforme(f));
   $('#borrarDia').onclick = () => hojaEliminarDia(f, true);
@@ -832,12 +854,12 @@ function hojaEliminarDia(f, volver) {
   };
 }
 function textoInforme(f) {
-  const d = delDia(f), e = textoEstado(estadoCierre(f));
+  const d = delDia(f), e = textoEstado(estadoCierre(f)), q = cuentaEfectivo(d);
   const l = [`Ventas ${fechaLarga(f)}`, ''];
   d.ventas.forEach((v, i) => l.push(`${i + 1}. ${v.cant > 1 ? v.cant + ' ' : ''}${v.modelo} — ${fmt(v.total)} (${v.ef && v.nq ? `efectivo ${fmt(v.ef)} + Nequi ${fmt(v.nq)}` : v.nq ? 'Nequi' : 'efectivo'})`));
   l.push('', `Efectivo: ${fmt(d.ef)}`, `Nequi: ${fmt(d.nq)}`);
   if (d.gastos.length) { l.push('', 'Gastos:'); d.gastos.forEach(g => l.push(`- ${g.concepto}: ${fmt(g.valor)}`)); }
-  l.push('', `TOTAL VENDIDO: ${fmt(d.total)} (${d.prendas} prendas)`, `En caja debía haber: ${fmt(d.debe)} (con la base de ${fmt(BASE)})`);
+  l.push('', `TOTAL VENDIDO: ${fmt(d.total)} (${d.prendas} prendas)`, `EFECTIVO PARA CONSIGNAR: ${fmt(q.consignar)}${d.gs && q.consignar ? ` (${fmt(d.ef)} − ${fmt(d.gs)} de gastos)` : ''}`, `Base que queda en la caja: ${fmt(q.base)}`);
   if (db.cierres[f]) l.push(`Cierre: ${e.t}`);
   return l.join('\n');
 }
@@ -893,6 +915,7 @@ function vHistorial(app) {
         ${d.gs ? `<span class="ok-gs">Gastos ${fmt(d.gs)}</span>` : ''}
       </div>
       <div class="dia-botones"><button class="btn claro" data-f="${f}">Ver detalle</button><button class="btn claro borrar-dia" data-borrar="${f}">Eliminar día</button></div>
+      ${facEntrada(f, true)}
     </article>`; }).join('') : '<div class="vacio">No hay ventas en estas fechas.</div>'}</div>
   ${ventas.length || gastos.length ? '<div class="pie"><button class="btn claro" id="excel">Bajar Excel de estas fechas</button></div>' : ''}
   ${claveTienda() ? `<p class="nota pad nube-estado" style="text-align:center">${textoNube()}</p>` : ''}`;
@@ -905,6 +928,7 @@ function vHistorial(app) {
   };
   $('#desde').onchange = cambio; $('#hasta').onchange = cambio;
   app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => ir('dia', { f: b.dataset.f }));
+  app.querySelectorAll('[data-fac]').forEach(b => b.onclick = () => facEntrar(b.dataset.fac));
   app.querySelectorAll('[data-borrar]').forEach(b => b.onclick = () => hojaEliminarDia(b.dataset.borrar, false));
   const ex = $('#excel'); if (ex) ex.onclick = () => bajarExcel(ventas, gastos);
 }

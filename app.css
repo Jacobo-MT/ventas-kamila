@@ -208,3 +208,66 @@ nav.abajo svg{stroke:currentColor}
 .dia-botones{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .dia-botones .btn{height:46px;font-size:16px}
 .btn.claro.borrar-dia{color:var(--rojo);border-color:var(--rojo-borde)}
+
+/* Pasar a la facturera: sin recuadros; verde = efectivo, morado = Nequi */
+.fb p{margin:5px 6px 0;text-align:center;font-size:15px;line-height:1.3;color:var(--suave);font-weight:700}
+.btn.ef{background:var(--ef)}.btn.nq{background:var(--nq)}.btn.mx{background:var(--rosa)}
+.fac{flex:1;display:flex;flex-direction:column;--c:var(--rosa)}
+.fac.p-ef{--c:var(--ef)}.fac.p-nq{--c:var(--nq)}
+.fac .barra h1{color:var(--c)}
+.fav{height:6px;margin:6px 20px 0;border-radius:3px;background:var(--linea);overflow:hidden}
+.fav i{display:block;height:100%;background:var(--c)}
+.frs{margin:10px 8px 0}
+.fr{display:grid;grid-template-columns:96px 1fr;gap:8px;align-items:baseline;padding:6px 12px;border-radius:14px}
+.fr small{font-size:15px;font-weight:700;color:var(--suave)}
+.fr b{font-size:27px;font-weight:900;line-height:1.15;overflow-wrap:anywhere}
+.fr p{margin:1px 0 0;font-size:15px;line-height:1.3;color:var(--suave);font-weight:600}
+.fr.tot b{font-size:36px;color:var(--c)}
+.fr.marcador b{background:#FFD08A;color:var(--texto);border-radius:6px;padding:0 8px;margin-left:-8px}
+.fr.suena{background:var(--rosa-claro)}
+.p-ef .fr.suena{background:var(--ef-claro)}.p-nq .fr.suena{background:var(--nq-claro)}
+.fvoz{padding:10px 0;font-size:15px;font-weight:800;color:var(--suave);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.fvoz{align-self:flex-start;margin:0 20px;background:none;border:none}
+.ftexto{padding:16px 20px 0}
+.ftexto h2{margin:0 0 6px;font-size:19px;font-weight:800;line-height:1.3}
+.ftexto h3{margin:16px 0 4px;font-size:17px;font-weight:900}
+.ftexto .renglon{padding:5px 0;font-size:18px}
+.fgrande{margin:0 0 22px;font-size:32px;font-weight:900;line-height:1.15;color:var(--c)}
+.ftexto .t-ef{color:var(--ef);background:none}.ftexto .t-nq{color:var(--nq);background:none}.ftexto .t-mx{color:var(--rosa-osc);background:none}
+.fsuma{border-top:2px solid var(--borde);margin-top:12px;font-weight:900}.fsuma b{font-size:24px}
+.ftacha{font-size:21px;font-weight:900;text-decoration:line-through;text-decoration-color:var(--rojo);text-decoration-thickness:3px;margin:8px 0 18px}
+.fpie{position:sticky;bottom:0;margin-top:auto;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--fondo);display:flex;flex-direction:column;gap:10px}
+.fpie .btn{height:60px}.fpie .btn.claro{height:48px;font-size:17px}
+.flinks{display:flex;justify-content:space-between;gap:10px}
+.flinks button{background:none;border:none;padding:10px 4px;font-size:16px;font-weight:800;color:var(--rosa-osc)}
+.flinks button:only-child{margin:0 auto}
+.con-fac #app{padding-bottom:0}
+.fpreg{margin:0;font-size:20px;font-weight:900;text-align:center}
+.ftiempo{display:flex;align-items:center;gap:10px;margin:4px 20px 0;font-size:16px;font-weight:700;color:var(--suave)}
+.ftiempo span{flex:1}.ftiempo b{min-width:88px;text-align:center;font-size:18px;color:var(--texto)}
+.ftiempo button{width:44px;height:44px;border-radius:22px;border:none;background:var(--linea);font-size:24px;font-weight:800}
+.ftexto h3 span{font-size:14px;font-weight:700;color:var(--suave)}
+.fli{display:flex;align-items:center;gap:12px;width:100%;padding:9px 0;border:none;background:none;text-align:left;font-size:20px;min-height:58px}
+.fli>span{flex:1;min-width:0}.fli b{font-weight:900}.fli small{display:block;font-size:14px;font-weight:600;color:var(--suave)}
+.fli i{flex-shrink:0;width:34px;height:34px;border-radius:17px;border:2.5px solid var(--rosa-borde);font-style:normal;font-size:20px;font-weight:900;color:#fff;display:flex;align-items:center;justify-content:center}
+.fli.k-nq>b{background:#FFD08A;border-radius:6px;padding:0 6px}
+.fli[aria-checked=true] i{background:var(--ef);border-color:var(--ef)}
+.fli[aria-checked=true]>span,.fli[aria-checked=true]>b{opacity:.45}
+.fac-dia{height:50px;font-size:17px;background:var(--rosa-claro)}
+.fli i{color:var(--rosa-osc)}.fli[aria-checked=true] i{color:#fff}
+.fli{border-bottom:1px solid var(--linea)}
+.fli em{font-style:normal;font-weight:800}.fli.k-ef em{color:var(--ef)}.fli.k-nq em{color:var(--nq)}
+.ftexto .renglon small{font-size:14px;font-weight:800;margin-left:4px}
+
+/* Lo que debe tener: efectivo (se consigna), Nequi y base, cada uno aparte */
+.tener{border-radius:18px;padding:12px 14px;background:var(--ef);color:#fff}
+.tener>b{display:block;font-size:17px;font-weight:800}
+.tener>span{display:block;font-size:38px;font-weight:900;line-height:1.15}
+.tener p{margin:2px 0 0;font-size:14.5px;line-height:1.35;font-weight:600}
+.base{align-items:center;gap:12px}.base>div{flex:1}.base b{font-size:16px;font-weight:800}.base>b{font-size:20px;font-weight:900}
+.base p,.tengo p{margin:2px 0 0;font-size:14px;line-height:1.35;font-weight:600;color:var(--suave)}
+.tengo{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--linea)}
+.tengo>div{flex:1}.tengo b{font-size:19px;font-weight:900}.tengo>span{font-size:27px;font-weight:900}
+.tengo p strong{color:var(--ef-osc)}
+.tengo.t-ef b,.tengo.t-ef>span{color:var(--ef-osc)}.tengo.t-nq b,.tengo.t-nq>span{color:var(--nq-osc)}
+.tengo.t-ef,.tengo.t-nq,.tengo.t-ba{background:none}
